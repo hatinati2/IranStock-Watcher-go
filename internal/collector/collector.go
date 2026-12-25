@@ -103,8 +103,9 @@ func (c *Collector) RunDue(ctx context.Context) error {
 	tsetmcInterval := configuredInterval(settings["poll_interval"], defaultTSETMCInterval, minTSETMCInterval)
 	if status.TSETMC.NextRunAt.IsZero() || !now.Before(status.TSETMC.NextRunAt) {
 		providerCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		allowDelivery := settings["send_history"] == "1" || !status.TSETMC.LastSuccessAt.IsZero()
-		fetched, inserted, collectErr := c.collectTSETMC(providerCtx, settings, allowDelivery)
+		allowBackfill := settings["send_history"] == "1"
+		allowDelivery := allowBackfill || !status.TSETMC.LastSuccessAt.IsZero()
+		fetched, inserted, collectErr := c.collectTSETMC(providerCtx, settings, allowDelivery, allowBackfill)
 		cancel()
 		status.TSETMC = updatedProviderStatus(status.TSETMC, now, tsetmcInterval, inserted, collectErr)
 		if collectErr != nil {
@@ -130,8 +131,9 @@ func (c *Collector) RunDue(ctx context.Context) error {
 		codalInterval := configuredInterval(settings["codal_interval"], defaultCodalInterval, minCodalInterval)
 		if status.Codal.NextRunAt.IsZero() || !now.Before(status.Codal.NextRunAt) {
 			providerCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			allowDelivery := settings["send_history"] == "1" || !status.Codal.LastSuccessAt.IsZero()
-			fetched, inserted, collectErr := c.collectCodal(providerCtx, settings, allowDelivery)
+			allowBackfill := settings["send_history"] == "1"
+			allowDelivery := allowBackfill || !status.Codal.LastSuccessAt.IsZero()
+			fetched, inserted, collectErr := c.collectCodal(providerCtx, settings, allowDelivery, allowBackfill)
 			cancel()
 			status.Codal = updatedProviderStatus(status.Codal, now, codalInterval, inserted, collectErr)
 			status.Codal.Enabled = true
@@ -161,16 +163,18 @@ func (c *Collector) RunOnce(ctx context.Context) (CycleResult, error) {
 	now := c.now()
 	result := CycleResult{}
 
-	allowTSETMCDelivery := settings["send_history"] == "1" || !status.TSETMC.LastSuccessAt.IsZero()
-	fetched, inserted, tsetmcErr := c.collectTSETMC(ctx, settings, allowTSETMCDelivery)
+	allowTSETMCBackfill := settings["send_history"] == "1"
+	allowTSETMCDelivery := allowTSETMCBackfill || !status.TSETMC.LastSuccessAt.IsZero()
+	fetched, inserted, tsetmcErr := c.collectTSETMC(ctx, settings, allowTSETMCDelivery, allowTSETMCBackfill)
 	result.TSETMCFetched, result.TSETMCInserted = fetched, inserted
 	status.TSETMC = updatedProviderStatus(status.TSETMC, now, configuredInterval(settings["poll_interval"], defaultTSETMCInterval, minTSETMCInterval), inserted, tsetmcErr)
 
 	var codalErr error
 	if settings["codal_enabled"] == "1" {
 		status.Codal.Enabled = true
-		allowCodalDelivery := settings["send_history"] == "1" || !status.Codal.LastSuccessAt.IsZero()
-		result.CodalFetched, result.CodalInserted, codalErr = c.collectCodal(ctx, settings, allowCodalDelivery)
+		allowCodalBackfill := settings["send_history"] == "1"
+		allowCodalDelivery := allowCodalBackfill || !status.Codal.LastSuccessAt.IsZero()
+		result.CodalFetched, result.CodalInserted, codalErr = c.collectCodal(ctx, settings, allowCodalDelivery, allowCodalBackfill)
 		status.Codal = updatedProviderStatus(status.Codal, now, configuredInterval(settings["codal_interval"], defaultCodalInterval, minCodalInterval), result.CodalInserted, codalErr)
 		status.Codal.Enabled = true
 	} else {
@@ -248,7 +252,7 @@ func retryAfter(err error) time.Duration {
 	return 0
 }
 
-func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]string, allowDelivery bool) (fetched, inserted int, err error) {
+func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]string, allowDelivery, allowBackfill bool) (fetched, inserted int, err error) {
 	messages, err := c.tsetmc.MessagesByFlow(ctx, supervisorFlow, supervisorMessageTop)
 	if err != nil {
 		return 0, 0, err
@@ -271,10 +275,10 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 		if symbol == "" {
 			symbol = "بازار"
 		}
-		_, wasInserted, enqueueErr := c.store.EnqueueMessage(ctx, storage.Message{
+		wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
 			Source: "tsetmc", ExternalID: externalID, Symbol: symbol, Title: title,
 			Body: message.Body, PublishedAt: combineDateTime(string(message.Date), string(message.Time)),
-		}, destinations)
+		}, destinations, allowDelivery, allowBackfill)
 		if enqueueErr != nil {
 			return fetched, inserted, fmt.Errorf("persist TSETMC message %s: %w", externalID, enqueueErr)
 		}
@@ -285,7 +289,7 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 	return fetched, inserted, nil
 }
 
-func (c *Collector) collectCodal(ctx context.Context, settings map[string]string, allowDelivery bool) (fetched, inserted int, err error) {
+func (c *Collector) collectCodal(ctx context.Context, settings map[string]string, allowDelivery, allowBackfill bool) (fetched, inserted int, err error) {
 	items, err := c.store.Watchlist(ctx)
 	if err != nil {
 		return 0, 0, fmt.Errorf("read watchlist for Codal: %w", err)
@@ -325,10 +329,10 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 			if publishedAt == "" {
 				publishedAt = string(filing.PublishDateTimeDEven)
 			}
-			_, wasInserted, enqueueErr := c.store.EnqueueMessage(ctx, storage.Message{
+			wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
 				Source: "codal", ExternalID: externalID, Symbol: symbol, Title: title,
 				Body: body, PublishedAt: publishedAt,
-			}, destinations)
+			}, destinations, allowDelivery, allowBackfill)
 			if enqueueErr != nil {
 				cycleErrors = append(cycleErrors, fmt.Errorf("persist Codal filing %s: %w", externalID, enqueueErr))
 				continue
@@ -344,6 +348,32 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 		}
 	}
 	return fetched, inserted, errors.Join(cycleErrors...)
+}
+
+
+func (c *Collector) saveMessage(
+	ctx context.Context,
+	message storage.Message,
+	destinations []string,
+	allowDelivery, allowBackfill bool,
+) (bool, error) {
+	if !allowDelivery || len(destinations) == 0 {
+		_, inserted, err := c.store.EnqueueMessage(ctx, message, nil)
+		return inserted, err
+	}
+	if allowBackfill {
+		_, inserted, err := c.store.EnqueueMessage(ctx, message, destinations)
+		return inserted, err
+	}
+
+	// Without historical delivery, only a message first discovered after the
+	// initial baseline gets delivery targets. Existing rows are not backfilled.
+	_, inserted, err := c.store.EnqueueMessage(ctx, message, nil)
+	if err != nil || !inserted {
+		return inserted, err
+	}
+	_, _, err = c.store.EnqueueMessage(ctx, message, destinations)
+	return inserted, err
 }
 
 func telegramDestinations(settings map[string]string, source string) []string {
