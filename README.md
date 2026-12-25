@@ -89,7 +89,7 @@ HASH="$(printf '%s' "$ADMIN_PASSWORD" | go run ./cmd/password-hash)"
 unset ADMIN_PASSWORD
 export ADMIN_USER=admin
 export ADMIN_PASSWORD_HASH="$HASH"
-export SESSION_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \\n')"
+export SESSION_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')"
 ```
 
 سپس سرور را اجرا کنید:
@@ -104,5 +104,5 @@ HTTP_ADDR=0.0.0.0:8080 PANEL_PATH=/iranstock go run ./cmd/server
 gofmt -w .
 go vet ./...
 go test -race ./...
-go build ./cmd/server
+go build ./...
 ```
