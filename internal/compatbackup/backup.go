@@ -358,7 +358,7 @@ func readArchive(raw []byte) (archiveContents, error) {
 			return archiveContents{}, backupError("نام تکراری در فایل بک‌آپ وجود دارد.")
 		}
 		mode := entry.Mode()
-		if mode&os.ModeSymlink != 0 || (mode.Type() != 0 && !mode.Mode().IsRegular()) {
+		if mode&os.ModeSymlink != 0 || (mode.Type() != 0 && !mode.IsRegular()) {
 			return archiveContents{}, backupError("فایل بک‌آپ نباید شامل پیوند نمادین یا فایل ویژه باشد.")
 		}
 		if entry.UncompressedSize64 > uint64(MaxBackupBytes) {
