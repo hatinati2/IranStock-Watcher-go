@@ -94,3 +94,66 @@ func TestSearchValidationAndPersianNormalization(t *testing.T) {
 		t.Fatal("Codal page zero should fail")
 	}
 }
+
+func TestMessagesByFlowDecodesSupervisorMessages(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/Msg/GetMsgByFlow/0/200" {
+			t.Fatalf("unexpected TSETMC message path: %s", r.URL.Path)
+		}
+		_, _ = fmt.Fprint(w, `{"msg":[
+			{"tseMsgIdn":268111,"dEven":20261225,"hEven":172724,"tseTitle":"توقف نماد فولاد","tseDesc":"به اطلاع می‌رساند...","flow":0},
+			{"tseMsgIdn":"268112","dEven":"20261225","hEven":"173001","tseTitle":"بازگشایی نماد","tseDesc":"نماد بازگشایی شد","flow":"0"}
+		]}`)
+	}))
+	defer server.Close()
+
+	client := NewTSETMCClient(server.Client(), server.URL+"/api")
+	messages, err := client.MessagesByFlow(context.Background(), "0", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 || string(messages[0].ID) != "268111" || string(messages[1].ID) != "268112" {
+		t.Fatalf("unexpected supervisor messages: %#v", messages)
+	}
+	if messages[0].Title != "توقف نماد فولاد" || messages[0].Body == "" {
+		t.Fatalf("message text was not decoded: %#v", messages[0])
+	}
+}
+
+func TestCodalByInsCodeDecodesPreparedFilings(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567" {
+			t.Fatalf("unexpected Codal filings path: %s", r.URL.Path)
+		}
+		_, _ = fmt.Fprint(w, `{"preparedData":[
+			{"id":901,"symbol":"فولاد","name":"فولاد مبارکه","title":"گزارش فعالیت ماهانه","sentDateTime_Gregorian":"2026-12-25T10:00:00","publishDateTime_Gregorian":"2026-12-25T09:30:00","publishDateTime_DEven":20261225,"mainTableRowID":778899,"hasHtmlReport":1,"hasPDFReport":1,"tracingNo":"123450"}
+		]}`)
+	}))
+	defer server.Close()
+
+	client := NewTSETMCClient(server.Client(), server.URL+"/api")
+	items, err := client.CodalByInsCode(context.Background(), 10, "12345678901234567")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || string(items[0].TracingNo) != "123450" ||
+		string(items[0].MainTableRowID) != "778899" || items[0].Title != "گزارش فعالیت ماهانه" {
+		t.Fatalf("unexpected Codal prepared data: %#v", items)
+	}
+}
+
+func TestCollectionClientInputValidation(t *testing.T) {
+	client := NewTSETMCClient(nil, "")
+	if _, err := client.MessagesByFlow(context.Background(), "../", 5); err == nil {
+		t.Fatal("invalid flow should be rejected")
+	}
+	if _, err := client.MessagesByFlow(context.Background(), "0", 501); err == nil {
+		t.Fatal("oversized message request should be rejected")
+	}
+	if _, err := client.CodalByInsCode(context.Background(), 10, "1234bad"); err == nil {
+		t.Fatal("non-numeric instrument code should be rejected")
+	}
+	if _, err := client.CodalByInsCode(context.Background(), 101, "123456789"); err == nil {
+		t.Fatal("oversized Codal limit should be rejected")
+	}
+}
