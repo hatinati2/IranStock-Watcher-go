@@ -15,7 +15,7 @@ const (
 	workerInterval = 2 * time.Second
 	sendSpacing    = 3100 * time.Millisecond
 	claimLease     = 2 * time.Minute
-	batchSize      = 10
+	batchSize      = 5
 	maxAttempts    = 12
 )
 

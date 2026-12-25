@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"regexp"
 	"strings"
 	"time"
@@ -137,8 +138,8 @@ func (c *Client) SendMessage(ctx context.Context, token, destination string, mes
 		}
 		return &APIError{
 			Code: code, Description: description,
-			RetryAfter: time.Duration(result.Parameters.RetryAfter) * time.Second,
-			temporary: code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
+			RetryAfter: telegramRetryAfter(result.Parameters.RetryAfter, resp.Header.Get("Retry-After")),
+			temporary:  code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
 		}
 	}
 	return nil
@@ -187,10 +188,31 @@ func safeLink(raw string) string {
 		return ""
 	}
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Port() != "" {
 		return ""
 	}
-	return parsed.String()
+	switch strings.ToLower(parsed.Hostname()) {
+	case "codal.ir", "www.codal.ir", "tsetmc.com", "www.tsetmc.com", "cdn.tsetmc.com":
+		return parsed.String()
+	default:
+		return ""
+	}
+}
+
+func telegramRetryAfter(bodySeconds int, headerValue string) time.Duration {
+	if bodySeconds > 0 {
+		return time.Duration(bodySeconds) * time.Second
+	}
+	headerValue = strings.TrimSpace(headerValue)
+	if seconds, err := strconv.Atoi(headerValue); err == nil && seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	if date, err := http.ParseTime(headerValue); err == nil {
+		if delay := time.Until(date); delay > 0 {
+			return delay
+		}
+	}
+	return 0
 }
 
 func truncateRunes(value string, limit int) string {

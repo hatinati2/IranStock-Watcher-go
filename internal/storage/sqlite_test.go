@@ -146,7 +146,6 @@ func TestOpenRejectsSymlinkDatabasePath(t *testing.T) {
 	}
 }
 
-
 func TestDeliveryLeaseRetryAndSentLifecycle(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "deliveries.db")

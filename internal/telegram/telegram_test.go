@@ -60,17 +60,17 @@ func TestSendMessageClassifiesTelegramErrorsAndRetryAfter(t *testing.T) {
 	}{
 		{
 			name: "rate limited", status: http.StatusTooManyRequests,
-			body: `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":31}}`,
+			body:      `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":31}}`,
 			temporary: true, retry: 31 * time.Second,
 		},
 		{
 			name: "chat forbidden", status: http.StatusForbidden,
-			body: `{"ok":false,"error_code":403,"description":"bot was blocked by the user"}`,
+			body:      `{"ok":false,"error_code":403,"description":"bot was blocked by the user"}`,
 			temporary: false,
 		},
 		{
 			name: "upstream unavailable", status: http.StatusBadGateway,
-			body: `{"ok":false,"error_code":502,"description":"upstream unavailable"}`,
+			body:      `{"ok":false,"error_code":502,"description":"upstream unavailable"}`,
 			temporary: true,
 		},
 	}
@@ -121,12 +121,12 @@ func TestFormatMessageTruncatesAndDropsUnsafeLinks(t *testing.T) {
 	longBody := strings.Repeat("ب", 5000)
 	text := FormatMessage(storage.Message{
 		Source: "codal", Symbol: "وبملت", Title: "گزارش", Body: longBody,
-		URL: "javascript:alert(1)",
+		URL: "https://evil.example/report",
 	})
 	if len([]rune(text)) != maxTelegramText {
 		t.Fatalf("message length = %d, want %d", len([]rune(text)), maxTelegramText)
 	}
-	if strings.Contains(text, "javascript:") {
+	if strings.Contains(text, "javascript:") || strings.Contains(text, "evil.example") {
 		t.Fatal("unsafe link was included in message text")
 	}
 }
