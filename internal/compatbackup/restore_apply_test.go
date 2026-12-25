@@ -148,6 +148,17 @@ func runRestoreScriptAsRoot(t *testing.T, f *restoreScriptFixture, binDir string
 		command = exec.Command(sudo, args...)
 	}
 	output, runErr := command.CombinedOutput()
+	if os.Geteuid() != 0 {
+		sudo, lookupErr := exec.LookPath("sudo")
+		if lookupErr != nil {
+			t.Fatalf("sudo disappeared after root test execution: %v", lookupErr)
+		}
+		owner := strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
+		cleanup := exec.Command(sudo, "-n", "chown", "-R", owner, "--", f.root)
+		if cleanupOutput, cleanupErr := cleanup.CombinedOutput(); cleanupErr != nil {
+			t.Fatalf("restore temporary test directory ownership: %v: %s", cleanupErr, cleanupOutput)
+		}
+	}
 	return string(output), runErr
 }
 
