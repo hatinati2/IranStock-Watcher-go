@@ -49,7 +49,7 @@ func TestRunOnceCollectsAndDeduplicatesMarketAndCodalMessages(t *testing.T) {
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
 		"start_date":                 "1405/09/01",
-		"codal_provider_enabled": "tsetmc_prepared_symbol",
+		"codal_provider_enabled":     "tsetmc_prepared_symbol",
 		"telegram_token":             "configured-token",
 		"telegram_tsetmc_channel_id": "@market",
 		"telegram_codal_channel_id":  "@codal",
@@ -275,10 +275,10 @@ func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date":       "1405/09/01",
+		"start_date":             "1405/09/01",
 		"codal_provider_enabled": "tsetmc_prepared_symbol",
-		"include_keywords": "افزایش سرمایه، مجمع",
-		"exclude_keywords": "لغو, توقف",
+		"include_keywords":       "افزایش سرمایه، مجمع",
+		"exclude_keywords":       "لغو, توقف",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestCollectorAppliesJalaliStartDateInclusivelyToTSETMCAndCodal(t *testing.T
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date": "۱۴۰۵/۰۹/۲۵",
+		"start_date":             "۱۴۰۵/۰۹/۲۵",
 		"codal_provider_enabled": "tsetmc_prepared_symbol",
 	}); err != nil {
 		t.Fatal(err)
