@@ -43,7 +43,7 @@ sudo bash /opt/iranstock-watcher-go/app/uninstall.sh
 
 راهنمای کامل: [docs/OPERATIONS_FA.md](docs/OPERATIONS_FA.md)
 
-> وب‌سرور فقط HTTP است و روی `0.0.0.0:PORT` گوش می‌دهد. مسیر URL با `PANEL_PATH` تنظیم می‌شود. صفحه فعلی موقت است و پنل مدیریتی کامل هنوز منتقل نشده است.
+> وب‌سرور فقط HTTP است و روی `0.0.0.0:PORT` گوش می‌دهد. مسیر URL با `PANEL_PATH` تنظیم می‌شود. داده‌های نسخه Go در `/var/lib/iranstock-watcher-go/data/iranstock.db` ذخیره می‌شوند و به دیتابیس نسخه Python دست نمی‌زنند. صفحه فعلی موقت است و پنل مدیریتی کامل هنوز منتقل نشده است.
 
 ---
 

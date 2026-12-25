@@ -162,6 +162,7 @@ Group=${SERVICE_GROUP}
 WorkingDirectory=${APP_DIR}
 EnvironmentFile=-${ENV_FILE}
 Environment=HOME=/var/lib/${SERVICE_NAME}
+Environment=DATA_DIR=/var/lib/${SERVICE_NAME}/data
 Environment=GOTOOLCHAIN=local
 ExecStart=${BIN_DIR}/iranstock-watcher-go
 Restart=on-failure

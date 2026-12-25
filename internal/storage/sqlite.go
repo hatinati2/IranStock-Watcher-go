@@ -29,19 +29,19 @@ type WatchItem struct {
 }
 
 type Message struct {
-	ID          int64  `json:"id"`
-	Source      string `json:"source"`
-	ExternalID  string `json:"external_id"`
-	Symbol      string `json:"symbol"`
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	PublishedAt string `json:"published_at"`
-	URL         string `json:"url"`
-	CreatedAt   string `json:"created_at"`
-	DeliveryCount int `json:"delivery_count"`
-	SentCount     int `json:"sent_count"`
-	PendingCount  int `json:"pending_count"`
-	FailedCount   int `json:"failed_count"`
+	ID             int64  `json:"id"`
+	Source         string `json:"source"`
+	ExternalID     string `json:"external_id"`
+	Symbol         string `json:"symbol"`
+	Title          string `json:"title"`
+	Body           string `json:"body"`
+	PublishedAt    string `json:"published_at"`
+	URL            string `json:"url"`
+	CreatedAt      string `json:"created_at"`
+	DeliveryCount  int    `json:"delivery_count"`
+	SentCount      int    `json:"sent_count"`
+	PendingCount   int    `json:"pending_count"`
+	FailedCount    int    `json:"failed_count"`
 	DeliveryStatus string `json:"delivery_status"`
 }
 

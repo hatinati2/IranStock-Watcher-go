@@ -1,10 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
 
 const serviceName = "iranstock-watcher-go"
@@ -12,16 +16,18 @@ const serviceName = "iranstock-watcher-go"
 type Server struct {
 	mux      *http.ServeMux
 	basePath string
+	store    *storage.Store
 }
 
 type response struct {
 	Service   string `json:"service"`
 	Status    string `json:"status"`
 	Transport string `json:"transport,omitempty"`
+	Storage   string `json:"storage,omitempty"`
 	Message   string `json:"message,omitempty"`
 }
 
-func New(configuredPath string) (*Server, error) {
+func New(configuredPath string, store *storage.Store) (*Server, error) {
 	basePath, err := normalizeBasePath(configuredPath)
 	if err != nil {
 		return nil, err
@@ -30,6 +36,7 @@ func New(configuredPath string) (*Server, error) {
 	s := &Server{
 		mux:      http.NewServeMux(),
 		basePath: basePath,
+		store:    store,
 	}
 
 	s.mux.HandleFunc("GET "+basePath+"/{$}", s.root)
@@ -116,7 +123,7 @@ small{color:#7a8492}
 <main>
 <span class="status">سرویس HTTP فعال است</span>
 <h1>دیده‌بان بورس ایران</h1>
-<p>زیرساخت نسخه Go با موفقیت اجرا شده است. رابط کامل پنل مدیریتی و قابلیت‌های پایش بازار هنوز در حال انتقال از نسخه قبلی هستند.</p>
+<p>زیرساخت نسخه Go و پایگاه داده محلی با موفقیت راه‌اندازی شده‌اند. رابط کامل پنل مدیریتی و قابلیت‌های پایش بازار هنوز در دست توسعه هستند.</p>
 <small>ارتباط این سرویس فقط از طریق HTTP انجام می‌شود.</small>
 </main>
 </body>
@@ -130,10 +137,29 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) ready(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{
+			Service: serviceName,
+			Status:  "not_ready",
+			Message: "SQLite storage is not configured.",
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{
+			Service: serviceName,
+			Status:  "not_ready",
+			Message: "SQLite storage is unavailable.",
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, response{
 		Service: serviceName,
 		Status:  "ready",
+		Storage: "sqlite",
 	})
 }
 
@@ -142,6 +168,7 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 		Service:   serviceName,
 		Status:    "ok",
 		Transport: "HTTP",
+		Storage:   "sqlite",
 		Message:   "WebSocket and non-HTTP transports are disabled.",
 	})
 }

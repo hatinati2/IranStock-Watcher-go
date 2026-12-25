@@ -10,6 +10,7 @@ Group=iranstock-go
 WorkingDirectory=/opt/iranstock-watcher-go/app
 EnvironmentFile=-/etc/default/iranstock-watcher-go
 Environment=HOME=/var/lib/iranstock-watcher-go
+Environment=DATA_DIR=/var/lib/iranstock-watcher-go/data
 Environment=GOTOOLCHAIN=local
 ExecStart=/opt/iranstock-watcher-go/bin/iranstock-watcher-go
 Restart=on-failure

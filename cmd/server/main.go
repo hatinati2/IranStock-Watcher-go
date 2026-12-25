@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/hatinati2/IranStock-Watcher-go/internal/httpapi"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
 
 func main() {
@@ -24,9 +26,32 @@ func main() {
 	}
 
 	panelPath := os.Getenv("PANEL_PATH")
-	api, err := httpapi.New(panelPath)
+
+	dataDir := os.Getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "/var/lib/iranstock-watcher-go/data"
+	}
+	dbPath := os.Getenv("DB_PATH")
+	if dbPath == "" {
+		dbPath = filepath.Join(dataDir, "iranstock.db")
+	}
+
+	dbCtx, dbCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	database, err := storage.Open(dbCtx, dbPath)
+	dbCancel()
 	if err != nil {
-		logger.Error("invalid panel path", "error", err)
+		logger.Error("database initialization failed", "path", dbPath, "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			logger.Error("database close failed", "error", err)
+		}
+	}()
+
+	api, err := httpapi.New(panelPath, database)
+	if err != nil {
+		logger.Error("invalid panel configuration", "error", err)
 		os.Exit(1)
 	}
 
@@ -45,7 +70,12 @@ func main() {
 
 	serverErrors := make(chan error, 1)
 	go func() {
-		logger.Info("HTTP server starting", "addr", addr, "panel_path", panelPath, "transport", "HTTP")
+		logger.Info("HTTP server starting",
+			"addr", addr,
+			"panel_path", panelPath,
+			"database", dbPath,
+			"transport", "HTTP",
+		)
 		serverErrors <- server.ListenAndServe()
 	}()
 
