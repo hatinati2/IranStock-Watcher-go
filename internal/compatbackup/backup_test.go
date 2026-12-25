@@ -319,8 +319,8 @@ func TestPythonFullBackupCanBeImportedIntoGoAndPreservesDormantUserBotData(t *te
 	}
 	for target, data := range map[string][]byte{
 		roundTripManagerPath: managerSnapshot,
-		roundTripUserPath:   userSnapshot,
-		roundTripConfigPath: configForRoundTrip,
+		roundTripUserPath:    userSnapshot,
+		roundTripConfigPath:  configForRoundTrip,
 	} {
 		if err := os.WriteFile(target, data, 0o600); err != nil {
 			t.Fatal(err)
