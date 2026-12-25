@@ -48,9 +48,9 @@ func TestRunOnceCollectsAndDeduplicatesMarketAndCodalMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"telegram_token": "configured-token",
+		"telegram_token":             "configured-token",
 		"telegram_tsetmc_channel_id": "@market",
-		"telegram_codal_channel_id": "@codal",
+		"telegram_codal_channel_id":  "@codal",
 	}); err != nil {
 		t.Fatal(err)
 	}
