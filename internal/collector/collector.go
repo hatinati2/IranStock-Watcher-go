@@ -117,7 +117,6 @@ func (c *Collector) RunDue(ctx context.Context) error {
 	}
 
 	codalEnabled := settings["codal_enabled"] == "1"
-	status.Codal.Enabled = codalEnabled
 	if !codalEnabled {
 		shouldSaveDisabledState := status.Codal.Enabled || !status.Codal.NextRunAt.IsZero()
 		status.Codal.Enabled = false
@@ -373,7 +372,7 @@ func codalExternalID(filing marketdata.CodalPreparedItem, watchItem storage.Watc
 	} {
 		value = strings.TrimSpace(value)
 		if value != "" && value != "0" {
-			return value
+			return watchItem.InstrumentCode + ":" + value
 		}
 	}
 	return stableID(watchItem.InstrumentCode, filing.Symbol, filing.Title,
