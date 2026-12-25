@@ -24,8 +24,8 @@ const (
 	defaultUserAgent       = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 	maxResponseBytes       = 4 << 20
 	CodalPageSize          = 20
-	CodalMaxPagesPerSymbol = 10
-	CodalMinRequestGap     = 4 * time.Second
+	CodalBackfillPageBudget = 8
+	CodalMinRequestGap      = 2500 * time.Millisecond
 )
 
 var ErrRateLimited = errors.New("upstream rate limited the request")
@@ -283,11 +283,12 @@ type CodalClient struct {
 	requestMu     sync.Mutex
 	lastRequest   time.Time
 	minRequestGap time.Duration
+	cooldownUntil time.Time
 }
 
 func NewCodalClient(client *http.Client, baseURL string) *CodalClient {
 	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+		client = &http.Client{Timeout: 25 * time.Second}
 	}
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = DefaultCodalBaseURL
@@ -305,6 +306,16 @@ func (c *CodalClient) SetMinRequestGap(gap time.Duration) {
 }
 
 func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int) (CodalSearchResult, error) {
+	return c.SearchFilingsRange(ctx, symbol, page, "1300/01/01", jalali.FromGregorian(time.Now()).ASCII())
+}
+
+// SearchFilingsRange matches the manager panel's configured Jalali date window.
+func (c *CodalClient) SearchFilingsRange(
+	ctx context.Context,
+	symbol string,
+	page int,
+	fromDate, toDate string,
+) (CodalSearchResult, error) {
 	symbol = strings.TrimSpace(symbol)
 	if symbol == "" {
 		return CodalSearchResult{}, errors.New("Codal symbol is required")
@@ -314,6 +325,14 @@ func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int
 	}
 	if page < 1 || page > 10000 {
 		return CodalSearchResult{}, errors.New("Codal page must be between 1 and 10000")
+	}
+	fromDate = strings.TrimSpace(fromDate)
+	if fromDate == "" {
+		fromDate = "1300/01/01"
+	}
+	toDate = strings.TrimSpace(toDate)
+	if toDate == "" {
+		toDate = jalali.FromGregorian(time.Now()).ASCII()
 	}
 
 	endpoint, err := url.Parse(c.baseURL)
@@ -327,8 +346,7 @@ func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int
 		"IsNotAudited": "false", "Length": "-1", "LetterType": "-1", "Mains": "true",
 		"NotAudited": "true", "NotConsolidatable": "true", "PageNumber": strconv.Itoa(page),
 		"Publisher": "false", "ReportingType": "-1", "TracingNo": "-1", "search": "true",
-		"Symbol": symbol, "FromDate": "1300/01/01",
-		"ToDate": jalali.FromGregorian(time.Now()).ASCII(),
+		"Symbol": symbol, "FromDate": fromDate, "ToDate": toDate,
 	} {
 		params.Set(key, value)
 	}
@@ -336,6 +354,19 @@ func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int
 
 	c.requestMu.Lock()
 	defer c.requestMu.Unlock()
+	now := time.Now()
+	if c.cooldownUntil.After(now) {
+		remaining := int(c.cooldownUntil.Sub(now).Seconds())
+		if time.Duration(remaining)*time.Second < c.cooldownUntil.Sub(now) {
+			remaining++
+		}
+		if remaining < 1 {
+			remaining = 1
+		}
+		return CodalSearchResult{}, fmt.Errorf("Codal filing search: %w", &HTTPError{
+			StatusCode: http.StatusTooManyRequests, RetryAfter: strconv.Itoa(remaining),
+		})
+	}
 	if remaining := c.minRequestGap - time.Since(c.lastRequest); remaining > 0 {
 		timer := time.NewTimer(remaining)
 		select {
@@ -349,9 +380,18 @@ func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int
 
 	var result CodalSearchResult
 	if err := getJSONWithHeaders(ctx, c.http, endpoint.String(), &result, map[string]string{
-		"Referer": "https://www.codal.ir/",
-		"Origin":  "https://www.codal.ir",
+		"User-Agent":      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+		"Accept":          "application/json, text/plain, */*",
+		"Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
+		"Referer":         "https://www.codal.ir/",
+		"Origin":          "https://www.codal.ir",
 	}); err != nil {
+		var upstream *HTTPError
+		if errors.As(err, &upstream) && upstream.StatusCode == http.StatusTooManyRequests {
+			retrySeconds := codalRetryAfterSeconds(upstream.RetryAfter)
+			upstream.RetryAfter = strconv.Itoa(retrySeconds)
+			c.cooldownUntil = time.Now().Add(time.Duration(retrySeconds) * time.Second)
+		}
 		return CodalSearchResult{}, fmt.Errorf("Codal filing search: %w", err)
 	}
 	if result.Page == 0 {
@@ -360,6 +400,21 @@ func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int
 	return result, nil
 }
 
+func codalRetryAfterSeconds(raw string) int {
+	raw = strings.TrimSpace(raw)
+	if seconds, err := strconv.Atoi(raw); err == nil {
+		if seconds < 60 {
+			return 60
+		}
+		return seconds
+	}
+	if retryAt, err := http.ParseTime(raw); err == nil {
+		if seconds := int(time.Until(retryAt).Seconds()); seconds >= 60 {
+			return seconds
+		}
+	}
+	return 1800
+}
 func getJSON(ctx context.Context, client *http.Client, endpoint string, destination any) error {
 	return getJSONWithHeaders(ctx, client, endpoint, destination, nil)
 }

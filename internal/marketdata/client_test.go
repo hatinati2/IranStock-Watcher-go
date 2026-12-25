@@ -162,7 +162,7 @@ func TestCodalSearchIncludesPythonFiltersAndAcceptsStringTotal(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		if query.Get("Symbol") != "فولاد" || query.Get("PageNumber") != "3" ||
-			query.Get("FromDate") != "1300/01/01" || query.Get("ToDate") == "" ||
+			query.Get("FromDate") != "1405/09/01" || query.Get("ToDate") != "1405/09/25" ||
 			query.Get("search") != "true" || query.Get("Audited") != "true" ||
 			query.Get("AuditorRef") != "-1" || query.Get("Category") != "-1" ||
 			query.Get("Childs") != "false" || query.Get("CompanyState") != "-1" ||
@@ -175,7 +175,9 @@ func TestCodalSearchIncludesPythonFiltersAndAcceptsStringTotal(t *testing.T) {
 			t.Fatalf("unexpected Codal search query: %v", query)
 		}
 		if r.Header.Get("Referer") != "https://www.codal.ir/" ||
-			r.Header.Get("Origin") != "https://www.codal.ir" {
+			r.Header.Get("Origin") != "https://www.codal.ir" ||
+			r.Header.Get("User-Agent") != "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36" ||
+			r.Header.Get("Accept-Language") != "fa-IR,fa;q=0.9,en;q=0.8" {
 			t.Fatalf("Codal origin headers missing: %#v", r.Header)
 		}
 		_, _ = fmt.Fprint(w, `{"Total":"41","Page":3,"Letters":[{"TracingNo":"9001","Symbol":"فولاد","Title":"گزارش","PublishDateTime":"2026-12-25"}]}`)
@@ -184,12 +186,53 @@ func TestCodalSearchIncludesPythonFiltersAndAcceptsStringTotal(t *testing.T) {
 
 	client := NewCodalClient(server.Client(), server.URL+"/q")
 	client.SetMinRequestGap(0)
-	result, err := client.SearchFilings(context.Background(), "فولاد", 3)
+	result, err := client.SearchFilingsRange(context.Background(), "فولاد", 3, "1405/09/01", "1405/09/25")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.Total != 41 || result.Page != 3 || len(result.Letters) != 1 ||
 		string(result.Letters[0].TracingNo) != "9001" {
 		t.Fatalf("unexpected Codal search result: %#v", result)
+	}
+}
+
+
+func TestCodal429EnforcesPythonCooldownAndDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		retryAfter string
+		want       string
+	}{
+		{name: "header", retryAfter: "90", want: "90"},
+		{name: "missing header", retryAfter: "", want: "1800"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if tc.retryAfter != "" {
+					w.Header().Set("Retry-After", tc.retryAfter)
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = fmt.Fprint(w, `{"error":"rate limited"}`)
+			}))
+			defer server.Close()
+
+			client := NewCodalClient(server.Client(), server.URL+"/q")
+			client.SetMinRequestGap(0)
+			_, err := client.SearchFilingsRange(context.Background(), "فولاد", 1, "1405/09/01", "1405/09/25")
+			var first *HTTPError
+			if !errors.As(err, &first) || first.StatusCode != http.StatusTooManyRequests || first.RetryAfter != tc.want {
+				t.Fatalf("first 429 error = %#v, want Retry-After %s", err, tc.want)
+			}
+			_, err = client.SearchFilingsRange(context.Background(), "فولاد", 2, "1405/09/01", "1405/09/25")
+			var cooldown *HTTPError
+			if !errors.As(err, &cooldown) || cooldown.StatusCode != http.StatusTooManyRequests {
+				t.Fatalf("active cooldown error = %#v, want HTTP 429", err)
+			}
+			if calls != 1 {
+				t.Fatalf("cooldown issued %d HTTP requests, want 1", calls)
+			}
+		})
 	}
 }

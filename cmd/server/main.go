@@ -15,6 +15,7 @@ import (
 	managementalerts "github.com/hatinati2/IranStock-Watcher-go/internal/alerts"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/httpapi"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/telegram"
 )
@@ -58,11 +59,13 @@ func main() {
 		AdminPasswordHash: os.Getenv("ADMIN_PASSWORD_HASH"),
 		SessionSecret:     os.Getenv("SESSION_SECRET"),
 	}
+	codalClient := marketdata.NewCodalClient(nil, "")
 	api, err := httpapi.New(panelPath, database, authConfig)
 	if err != nil {
 		logger.Error("invalid panel authentication configuration", "error", err)
 		os.Exit(1)
 	}
+	api.SetCodalClient(codalClient)
 
 	server := &http.Server{
 		Addr:              addr,
@@ -78,6 +81,7 @@ func main() {
 	defer stop()
 
 	collectionWorker := collector.New(database, nil, logger)
+	collectionWorker.SetCodalClient(codalClient)
 	deliveryWorker := telegram.NewWorker(database, nil, logger)
 	alertWorker := managementalerts.New(database, nil, logger)
 

@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -74,6 +75,14 @@ func New(store *storage.Store, tsetmc *marketdata.TSETMCClient, logger *slog.Log
 		brsapi: marketdata.NewBrsAPIClient(nil, ""),
 		alerts: managementalerts.New(store, nil, logger),
 		logger: logger, now: time.Now,
+	}
+}
+
+// SetCodalClient shares Codal's process-wide request spacing and cooldown gate
+// with the HTTP panel, matching the Python application's shared lock.
+func (c *Collector) SetCodalClient(client *marketdata.CodalClient) {
+	if client != nil {
+		c.codal = client
 	}
 }
 
@@ -528,13 +537,28 @@ func (c *Collector) collectCodalSearch(
 	if err != nil {
 		return 0, 0, err
 	}
+	fromDate := jalali.FromGregorian(startDate).ASCII()
+	toDate := jalali.FromGregorian(c.now()).ASCII()
 	destinations := codalDestinations(settings, allowDelivery)
-	var cycleErrors []error
-	for i, watchItem := range items {
-		if ctx.Err() != nil {
-			return fetched, inserted, errors.Join(append(cycleErrors, ctx.Err())...)
-		}
 
+	type backfillJob struct {
+		item                     storage.WatchItem
+		stateKey                 string
+		state                    codalSearchState
+		seen                     map[string]struct{}
+		scanned                  []string
+		backfillPage             int
+		totalPages               int
+		suppressBackfillDelivery bool
+	}
+	jobs := make([]backfillJob, 0, len(items))
+
+	// Match Python: check the latest page for every watchlist symbol first.
+	// Older pages are processed only after every symbol's latest page is read.
+	for _, watchItem := range items {
+		if err := ctx.Err(); err != nil {
+			return fetched, inserted, err
+		}
 		stateKey := "collector.codal.search." + watchItem.InstrumentCode
 		var state codalSearchState
 		foundState, stateErr := c.store.GetState(ctx, stateKey, &state)
@@ -542,7 +566,6 @@ func (c *Collector) collectCodalSearch(
 			return fetched, inserted, fmt.Errorf("read Codal search cursor for %s: %w", watchItem.Symbol, stateErr)
 		}
 		baseline := !foundState
-		suppressBackfillDelivery := state.BaselineBackfill
 		seen := make(map[string]struct{}, len(state.SeenIDs)+marketdata.CodalPageSize)
 		for _, id := range state.SeenIDs {
 			if id = strings.TrimSpace(id); id != "" {
@@ -550,235 +573,241 @@ func (c *Collector) collectCodalSearch(
 			}
 		}
 
-		var (
-			pagesRead   int
-			totalPages  int
-			headNext    int
-			headTrunc   bool
-			headItems   []codalSearchCandidate
-			backfill    []codalSearchCandidate
-			headSet     = make(map[string]struct{})
-			backfillSet = make(map[string]struct{})
-			scannedIDs  []string
+		first, fetchErr := c.codal.SearchFilingsRange(ctx, watchItem.Symbol, 1, fromDate, toDate)
+		if fetchErr != nil {
+			return fetched, inserted, fmt.Errorf("%s page 1: %w", watchItem.Symbol, fetchErr)
+		}
+		fetched += len(first.Letters)
+		totalPages := 1
+		if first.Total > 0 {
+			totalPages = (first.Total + marketdata.CodalPageSize - 1) / marketdata.CodalPageSize
+			if totalPages > 10000 {
+				totalPages = 10000
+			}
+		}
+
+		job := backfillJob{
+			item: watchItem, stateKey: stateKey, state: state, seen: seen,
+			totalPages: totalPages,
+			backfillPage: state.BackfillPage,
+			suppressBackfillDelivery: state.BaselineBackfill,
+		}
+		if !foundState {
+			job.backfillPage = 2
+		} else if job.backfillPage == 0 {
+			// A zero cursor is the completed marker written by earlier Go builds.
+			job.backfillPage = totalPages + 1
+		}
+		if job.backfillPage < 2 {
+			job.backfillPage = 2
+		}
+		if job.backfillPage > totalPages {
+			job.suppressBackfillDelivery = false
+		}
+		if baseline && job.backfillPage > 0 && job.backfillPage <= totalPages {
+			job.suppressBackfillDelivery = true
+		}
+
+		candidates := codalSearchCandidates(first.Letters, watchItem, job.seen, &job.scanned)
+		added, saveErr := c.saveDirectCodalCandidates(
+			ctx, candidates, watchItem, startDate, destinations, allowDelivery, allowBackfill,
 		)
+		if saveErr != nil {
+			return fetched, inserted, saveErr
+		}
+		inserted += added
 
-		fetchPage := func(page int) (marketdata.CodalSearchResult, error) {
-			result, fetchErr := c.codal.SearchFilings(ctx, watchItem.Symbol, page)
-			if fetchErr != nil {
-				return marketdata.CodalSearchResult{}, fetchErr
+		if job.backfillPage > totalPages {
+			job.suppressBackfillDelivery = false
+		} else if baseline || state.BaselineBackfill {
+			job.suppressBackfillDelivery = true
+		}
+		if persistErr := c.persistCodalSearchState(ctx, job.stateKey, job.state, job.seen, job.scanned, job.backfillPage, job.suppressBackfillDelivery); persistErr != nil {
+			return fetched, inserted, persistErr
+		}
+		jobs = append(jobs, job)
+	}
+
+	// Python applies a single budget of eight historical pages to the whole
+	// watchlist, in watchlist order, after all page-one requests have completed.
+	budget := marketdata.CodalBackfillPageBudget
+	for _, job := range jobs {
+		page := job.backfillPage
+		if page == 0 || budget == 0 {
+			continue
+		}
+		backfillDelivery := allowDelivery && (!job.suppressBackfillDelivery || allowBackfill)
+		for page <= job.totalPages && budget > 0 {
+			if err := ctx.Err(); err != nil {
+				return fetched, inserted, err
 			}
-			pagesRead++
+			result, fetchErr := c.codal.SearchFilingsRange(ctx, job.item.Symbol, page, fromDate, toDate)
+			if fetchErr != nil {
+				return fetched, inserted, fmt.Errorf("%s backfill page %d: %w", job.item.Symbol, page, fetchErr)
+			}
 			fetched += len(result.Letters)
-			if page == 1 && result.Total > 0 {
-				totalPages = (result.Total + marketdata.CodalPageSize - 1) / marketdata.CodalPageSize
-				if totalPages > 10000 {
-					totalPages = 10000
-				}
+			candidates := codalSearchCandidates(result.Letters, job.item, job.seen, &job.scanned)
+			added, saveErr := c.saveDirectCodalCandidates(
+				ctx, candidates, job.item, startDate, destinations, backfillDelivery, allowBackfill,
+			)
+			if saveErr != nil {
+				return fetched, inserted, saveErr
 			}
-			return result, nil
-		}
+			inserted += added
+			budget--
 
-		inspectPage := func(result marketdata.CodalSearchResult, target *[]codalSearchCandidate, targetSet map[string]struct{}) (matched int, hasKnown, allKnown bool) {
-			beforePage := make(map[string]struct{}, len(seen))
-			for id := range seen {
-				beforePage[id] = struct{}{}
+			// The Python collector stops paging once a page contains any report
+			// older than the configured inclusive start date.
+			oldest, hasDate := oldestCodalReportDate(result.Letters)
+			page++
+			if hasDate && oldest.Before(startDate) {
+				page = job.totalPages + 1
 			}
-			allKnown = true
-			pageUnique := make(map[string]struct{}, len(result.Letters))
-			for _, letter := range result.Letters {
-				reportSymbol := strings.TrimSpace(letter.Symbol)
-				if reportSymbol != "" && marketdata.NormalizePersian(reportSymbol) != marketdata.NormalizePersian(watchItem.Symbol) {
-					continue
-				}
-				externalID := directCodalExternalID(letter, watchItem)
-				if _, duplicate := pageUnique[externalID]; duplicate {
-					continue
-				}
-				pageUnique[externalID] = struct{}{}
-				matched++
-				if _, known := beforePage[externalID]; known {
-					hasKnown = true
-				} else {
-					allKnown = false
-					if _, added := targetSet[externalID]; !added {
-						targetSet[externalID] = struct{}{}
-						*target = append(*target, codalSearchCandidate{ExternalID: externalID, Letter: letter})
-					}
-				}
-				if _, exists := seen[externalID]; !exists {
-					seen[externalID] = struct{}{}
-					scannedIDs = append(scannedIDs, externalID)
-				}
-			}
-			if matched == 0 {
-				allKnown = false
-			}
-			return matched, hasKnown, allKnown
-		}
-
-		headNext = 1
-		for page := 1; page <= marketdata.CodalMaxPagesPerSymbol; page++ {
-			if totalPages > 0 && page > totalPages {
-				break
-			}
-			result, fetchErr := fetchPage(page)
-			if fetchErr != nil {
-				cycleErrors = append(cycleErrors, fmt.Errorf("%s page %d: %w", watchItem.Symbol, page, fetchErr))
-				var upstream *marketdata.HTTPError
-				if errors.Is(fetchErr, marketdata.ErrRateLimited) ||
-					(errors.As(fetchErr, &upstream) && upstream.StatusCode == http.StatusForbidden) {
-					return fetched, inserted, errors.Join(cycleErrors...)
-				}
-				break
-			}
-			matched, hasKnown, _ := inspectPage(result, &headItems, headSet)
-			headNext = page + 1
-			if len(result.Letters) == 0 || matched == 0 || hasKnown {
-				break
-			}
-			if (totalPages > 0 && page >= totalPages) || len(result.Letters) < marketdata.CodalPageSize {
-				break
-			}
-			if page == marketdata.CodalMaxPagesPerSymbol {
-				headTrunc = true
-			}
-			if page < marketdata.CodalMaxPagesPerSymbol {
-				if err := sleepContext(ctx, 150*time.Millisecond); err != nil {
-					return fetched, inserted, errors.Join(append(cycleErrors, err)...)
-				}
+			if persistErr := c.persistCodalSearchState(ctx, job.stateKey, job.state, job.seen, job.scanned, page, job.suppressBackfillDelivery && page <= job.totalPages); persistErr != nil {
+				return fetched, inserted, persistErr
 			}
 		}
-
-		pendingPage := state.BackfillPage
-		if pendingPage > 0 {
-			offset := (pendingPage-1)*marketdata.CodalPageSize + len(headSet)
-			pendingPage = offset/marketdata.CodalPageSize + 1
-		}
-		if headTrunc && (pendingPage == 0 || headNext < pendingPage) {
-			pendingPage = headNext
-		}
-		if totalPages > 0 && pendingPage > totalPages {
-			pendingPage = 0
-		}
-
-		for pendingPage > 0 && pagesRead < marketdata.CodalMaxPagesPerSymbol {
-			if totalPages > 0 && pendingPage > totalPages {
-				pendingPage = 0
-				break
-			}
-			result, fetchErr := fetchPage(pendingPage)
-			if fetchErr != nil {
-				cycleErrors = append(cycleErrors, fmt.Errorf("%s backfill page %d: %w", watchItem.Symbol, pendingPage, fetchErr))
-				var upstream *marketdata.HTTPError
-				if errors.Is(fetchErr, marketdata.ErrRateLimited) ||
-					(errors.As(fetchErr, &upstream) && upstream.StatusCode == http.StatusForbidden) {
-					return fetched, inserted, errors.Join(cycleErrors...)
-				}
-				break
-			}
-			matched, _, allKnown := inspectPage(result, &backfill, backfillSet)
-			if len(result.Letters) == 0 || matched == 0 || allKnown ||
-				(totalPages > 0 && pendingPage >= totalPages) ||
-				len(result.Letters) < marketdata.CodalPageSize {
-				pendingPage = 0
-				break
-			}
-			pendingPage++
-			if pagesRead < marketdata.CodalMaxPagesPerSymbol {
-				if err := sleepContext(ctx, 150*time.Millisecond); err != nil {
-					return fetched, inserted, errors.Join(append(cycleErrors, err)...)
-				}
-			}
-		}
-
-		saveCandidates := func(candidates []codalSearchCandidate, deliver bool) error {
-			for _, candidate := range candidates {
-				filing := candidate.Letter
-				title := strings.TrimSpace(filing.Title)
-				if title == "" {
-					continue
-				}
-				publishedAt := strings.TrimSpace(filing.PublishDate)
-				published, validDate := jalali.ParsePublishedDate(publishedAt)
-				if !validDate || published.Before(startDate) {
-					continue
-				}
-				symbol := strings.TrimSpace(filing.Symbol)
-				if symbol == "" {
-					symbol = watchItem.Symbol
-				}
-				body := strings.TrimSpace(filing.CompanyName)
-				if filing.LetterCode != "" {
-					if body != "" {
-						body += " | "
-					}
-					body += strings.TrimSpace(filing.LetterCode)
-				}
-				wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
-					Source: "codal", ExternalID: candidate.ExternalID, Symbol: symbol,
-					Title: title, Body: body, PublishedAt: publishedAt, URL: strings.TrimSpace(filing.URL),
-				}, destinations, deliver, allowBackfill)
-				if enqueueErr != nil {
-					return fmt.Errorf("persist Codal search result %s: %w", candidate.ExternalID, enqueueErr)
-				}
-				if wasInserted {
-					inserted++
-				}
-			}
-			return nil
-		}
-		if saveErr := saveCandidates(headItems, allowDelivery); saveErr != nil {
-			return fetched, inserted, saveErr
-		}
-		backfillDelivery := allowDelivery && (!suppressBackfillDelivery || allowBackfill)
-		if saveErr := saveCandidates(backfill, backfillDelivery); saveErr != nil {
-			return fetched, inserted, saveErr
-		}
-
-		updatedIDs := make([]string, 0, len(scannedIDs)+len(state.SeenIDs))
-		updatedSet := make(map[string]struct{}, len(scannedIDs)+len(state.SeenIDs))
-		for _, id := range scannedIDs {
-			if _, exists := updatedSet[id]; !exists {
-				updatedSet[id] = struct{}{}
-				updatedIDs = append(updatedIDs, id)
-			}
-		}
-		for _, id := range state.SeenIDs {
-			if _, exists := updatedSet[id]; !exists {
-				updatedSet[id] = struct{}{}
-				updatedIDs = append(updatedIDs, id)
-			}
-		}
-		if len(updatedIDs) > 5000 {
-			updatedIDs = updatedIDs[:5000]
-		}
-		baselineBackfill := state.BaselineBackfill
-		if baseline && pendingPage > 0 {
-			baselineBackfill = true
-		} else if pendingPage == 0 {
-			baselineBackfill = false
-		}
-		if err := c.store.SetState(ctx, stateKey, codalSearchState{
-			SeenIDs: updatedIDs, BackfillPage: pendingPage, BaselineBackfill: baselineBackfill,
-		}); err != nil {
-			return fetched, inserted, fmt.Errorf("persist Codal search cursor for %s: %w", watchItem.Symbol, err)
-		}
-
-		if i < len(items)-1 {
-			if err := sleepContext(ctx, 150*time.Millisecond); err != nil {
-				return fetched, inserted, errors.Join(append(cycleErrors, err)...)
-			}
+		job.backfillPage = page
+		if budget == 0 {
+			break
 		}
 	}
-	return fetched, inserted, errors.Join(cycleErrors...)
+	return fetched, inserted, nil
 }
 
+func codalSearchCandidates(
+	letters []marketdata.CodalLetter,
+	watchItem storage.WatchItem,
+	seen map[string]struct{},
+	scanned *[]string,
+) []codalSearchCandidate {
+	candidates := make([]codalSearchCandidate, 0, len(letters))
+	pageSeen := make(map[string]struct{}, len(letters))
+	for _, letter := range letters {
+		reportSymbol := strings.TrimSpace(letter.Symbol)
+		if reportSymbol == "" || marketdata.NormalizePersian(reportSymbol) != marketdata.NormalizePersian(watchItem.Symbol) {
+			continue
+		}
+		externalID := directCodalExternalID(letter, watchItem)
+		if _, duplicate := pageSeen[externalID]; duplicate {
+			continue
+		}
+		pageSeen[externalID] = struct{}{}
+		if _, exists := seen[externalID]; exists {
+			continue
+		}
+		seen[externalID] = struct{}{}
+		*scanned = append(*scanned, externalID)
+		candidates = append(candidates, codalSearchCandidate{ExternalID: externalID, Letter: letter})
+	}
+	return candidates
+}
+
+func (c *Collector) saveDirectCodalCandidates(
+	ctx context.Context,
+	candidates []codalSearchCandidate,
+	watchItem storage.WatchItem,
+	startDate time.Time,
+	destinations []string,
+	deliver, allowBackfill bool,
+) (int, error) {
+	inserted := 0
+	for _, candidate := range candidates {
+		filing := candidate.Letter
+		title := firstNonEmpty(strings.TrimSpace(filing.Title), "اطلاعیه جدید کدال")
+		publishedAt := firstNonEmpty(strings.TrimSpace(filing.PublishDate), strings.TrimSpace(filing.SentDate))
+		published, validDate := jalali.ParsePublishedDate(publishedAt)
+		if !validDate || published.Before(startDate) {
+			continue
+		}
+		symbol := strings.TrimSpace(filing.Symbol)
+		body := strings.TrimSpace(filing.CompanyName)
+		link := strings.TrimSpace(filing.URL)
+		if link != "" && !strings.HasPrefix(link, "http") {
+			link = "https://www.codal.ir/" + strings.TrimLeft(link, "/")
+		}
+		if link == "" {
+			link = "https://www.codal.ir/"
+		}
+		wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
+			Source: "codal", ExternalID: candidate.ExternalID, Symbol: symbol,
+			Title: title, Body: body, PublishedAt: publishedAt, URL: link,
+		}, destinations, deliver, allowBackfill)
+		if enqueueErr != nil {
+			return inserted, fmt.Errorf("persist Codal search result %s: %w", candidate.ExternalID, enqueueErr)
+		}
+		if wasInserted {
+			inserted++
+		}
+	}
+	return inserted, nil
+}
+
+func oldestCodalReportDate(letters []marketdata.CodalLetter) (time.Time, bool) {
+	var oldest time.Time
+	for _, letter := range letters {
+		published, ok := jalali.ParsePublishedDate(firstNonEmpty(strings.TrimSpace(letter.PublishDate), strings.TrimSpace(letter.SentDate)))
+		if !ok {
+			continue
+		}
+		if oldest.IsZero() || published.Before(oldest) {
+			oldest = published
+		}
+	}
+	return oldest, !oldest.IsZero()
+}
+
+func (c *Collector) persistCodalSearchState(
+	ctx context.Context,
+	stateKey string,
+	previous codalSearchState,
+	seen map[string]struct{},
+	scanned []string,
+	backfillPage int,
+	baselineBackfill bool,
+) error {
+	updatedIDs := make([]string, 0, len(scanned)+len(previous.SeenIDs))
+	updatedSet := make(map[string]struct{}, len(scanned)+len(previous.SeenIDs))
+	for _, id := range scanned {
+		if _, exists := updatedSet[id]; !exists {
+			updatedSet[id] = struct{}{}
+			updatedIDs = append(updatedIDs, id)
+		}
+	}
+	for _, id := range previous.SeenIDs {
+		if _, exists := updatedSet[id]; !exists {
+			updatedSet[id] = struct{}{}
+			updatedIDs = append(updatedIDs, id)
+		}
+	}
+	for id := range seen {
+		if _, exists := updatedSet[id]; !exists {
+			updatedSet[id] = struct{}{}
+			updatedIDs = append(updatedIDs, id)
+		}
+	}
+	if len(updatedIDs) > 5000 {
+		updatedIDs = updatedIDs[:5000]
+	}
+	if err := c.store.SetState(ctx, stateKey, codalSearchState{
+		SeenIDs: updatedIDs, BackfillPage: backfillPage, BaselineBackfill: baselineBackfill,
+	}); err != nil {
+		return fmt.Errorf("persist Codal search cursor: %w", err)
+	}
+	return nil
+}
 func directCodalExternalID(filing marketdata.CodalLetter, watchItem storage.WatchItem) string {
 	tracingNo := strings.TrimSpace(string(filing.TracingNo))
 	if tracingNo != "" && tracingNo != "0" {
-		return watchItem.InstrumentCode + ":" + tracingNo
+		return tracingNo
 	}
-	return stableID(watchItem.InstrumentCode, filing.Symbol, filing.Title, filing.PublishDate)
+	publishedAt := firstNonEmpty(strings.TrimSpace(filing.PublishDate), strings.TrimSpace(filing.SentDate))
+	material := strings.Join([]string{
+		strings.TrimSpace(filing.Symbol), strings.TrimSpace(filing.Title),
+		publishedAt, strings.TrimSpace(filing.URL),
+	}, "|")
+	digest := sha1.Sum([]byte(material))
+	return hex.EncodeToString(digest[:])
 }
 
 func (c *Collector) collectBrsAPICodal(

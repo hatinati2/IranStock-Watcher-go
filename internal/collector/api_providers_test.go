@@ -169,39 +169,46 @@ func TestBrsAPICodalProviderImportsWatchlistReportsAndStoresNoSecretInState(t *t
 	}
 }
 
-func TestCodalSearchProviderPaginatesAndResumesAcrossCycles(t *testing.T) {
+func TestCodalSearchProviderUsesPythonGlobalBackfillBudget(t *testing.T) {
 	const (
-		instrumentCode = "12345678901234567"
-		totalPages     = 13
-		pageSize       = 20
+		totalPages = 13
+		pageSize   = 20
+		firstCode  = "12345678901234567"
+		secondCode = "12345678901234568"
 	)
-	requestedPages := make([]int, 0, totalPages+4)
+	requestedPages := make([]string, 0, 20)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/Msg/GetMsgByFlow/0/200":
 			_, _ = io.WriteString(w, `{"msg":[]}`)
 		case "/search":
-			page, parseErr := strconv.Atoi(r.URL.Query().Get("PageNumber"))
-			if parseErr != nil || page < 1 || page > totalPages {
-				http.Error(w, "invalid page", http.StatusBadRequest)
+			query := r.URL.Query()
+			symbol := query.Get("Symbol")
+			if query.Get("FromDate") != "1405/09/01" || query.Get("ToDate") == "" {
+				t.Fatalf("Codal date range differs from Python: %v", query)
+			}
+			page, parseErr := strconv.Atoi(query.Get("PageNumber"))
+			if parseErr != nil || page < 1 || page > totalPages ||
+				(symbol != "فولاد" && symbol != "وبملت") {
+				http.Error(w, "invalid Codal query", http.StatusBadRequest)
 				return
 			}
-			requestedPages = append(requestedPages, page)
+			requestedPages = append(requestedPages, symbol+":"+strconv.Itoa(page))
 			letters := make([]map[string]any, 0, pageSize)
 			for index := 0; index < pageSize; index++ {
 				id := (page-1)*pageSize + index + 1
 				letters = append(letters, map[string]any{
-					"TracingNo":       strconv.Itoa(70000 + id),
-					"Symbol":          "فولاد",
-					"Title":           fmt.Sprintf("گزارش صفحه %d ردیف %d", page, index+1),
+					"TracingNo":       fmt.Sprintf("%s-%d", symbol, 70000+id),
+					"Symbol":          symbol,
+					"Title":           fmt.Sprintf("گزارش %s صفحه %d ردیف %d", symbol, page, index+1),
 					"CompanyName":     "شرکت آزمایشی",
 					"PublishDateTime": "2026-12-25T10:00:00",
 					"Url":             "https://www.codal.ir/report",
 				})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"Total":   strconv.Itoa(totalPages * pageSize),
-				"Page":    page,
+				"Total": strconv.Itoa(totalPages * pageSize),
+				"Page": page,
 				"Letters": letters,
 			})
 		default:
@@ -211,20 +218,23 @@ func TestCodalSearchProviderPaginatesAndResumesAcrossCycles(t *testing.T) {
 	defer upstream.Close()
 
 	ctx := context.Background()
-	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "codal-search-pagination.db"))
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "codal-search-global-budget.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if _, err := store.AddWatchItem(ctx, storage.WatchItem{
-		InstrumentCode: instrumentCode, Symbol: "فولاد", Name: "فولاد مبارکه",
-	}); err != nil {
-		t.Fatal(err)
+	for _, item := range []storage.WatchItem{
+		{InstrumentCode: firstCode, Symbol: "فولاد", Name: "فولاد مبارکه"},
+		{InstrumentCode: secondCode, Symbol: "وبملت", Name: "بانک ملت"},
+	} {
+		if _, err := store.AddWatchItem(ctx, item); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date":             "1405/09/01",
-		"send_history":           "1",
-		"codal_provider_order":   "codal_search,brsapi_codal,tsetmc_prepared_symbol,tsetmc_prepared_global",
+		"start_date": "1405/09/01",
+		"send_history": "1",
+		"codal_provider_order": "codal_search,brsapi_codal,tsetmc_prepared_symbol,tsetmc_prepared_global",
 		"codal_provider_enabled": "codal_search",
 	}); err != nil {
 		t.Fatal(err)
@@ -240,20 +250,23 @@ func TestCodalSearchProviderPaginatesAndResumesAcrossCycles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if first.CodalFetched != 10*pageSize || first.CodalInserted != 10*pageSize {
-		t.Fatalf("first bounded pagination cycle = %#v", first)
+		t.Fatalf("first global-budget cycle = %#v", first)
 	}
-	var cursor codalSearchState
-	found, err := store.GetState(ctx, "collector.codal.search."+instrumentCode, &cursor)
-	if err != nil || !found || cursor.BackfillPage != 11 || !cursor.BaselineBackfill {
-		t.Fatalf("backfill cursor after first cycle = %#v found=%v err=%v", cursor, found, err)
+	wantFirst := []string{"فولاد:1", "وبملت:1"}
+	for page := 2; page <= 9; page++ {
+		wantFirst = append(wantFirst, "فولاد:"+strconv.Itoa(page))
 	}
-	if len(requestedPages) != 10 {
-		t.Fatalf("first cycle made %d Codal requests, want 10: %v", len(requestedPages), requestedPages)
+	if fmt.Sprint(requestedPages) != fmt.Sprint(wantFirst) {
+		t.Fatalf("first cycle page order = %v, want %v", requestedPages, wantFirst)
 	}
-	for i, page := range requestedPages {
-		if page != i+1 {
-			t.Fatalf("first cycle page sequence = %v", requestedPages)
-		}
+	var firstState, secondState codalSearchState
+	found, err := store.GetState(ctx, "collector.codal.search."+firstCode, &firstState)
+	if err != nil || !found || firstState.BackfillPage != 10 || !firstState.BaselineBackfill {
+		t.Fatalf("first symbol cursor = %#v found=%v err=%v", firstState, found, err)
+	}
+	found, err = store.GetState(ctx, "collector.codal.search."+secondCode, &secondState)
+	if err != nil || !found || secondState.BackfillPage != 2 || !secondState.BaselineBackfill {
+		t.Fatalf("second symbol cursor = %#v found=%v err=%v", secondState, found, err)
 	}
 
 	requestedPages = requestedPages[:0]
@@ -261,25 +274,27 @@ func TestCodalSearchProviderPaginatesAndResumesAcrossCycles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.CodalFetched != 4*pageSize || second.CodalInserted != 3*pageSize {
-		t.Fatalf("second pagination cycle = %#v", second)
+	if second.CodalFetched != 10*pageSize || second.CodalInserted != 8*pageSize {
+		t.Fatalf("second global-budget cycle = %#v", second)
 	}
-	wantPages := []int{1, 11, 12, 13}
-	if fmt.Sprint(requestedPages) != fmt.Sprint(wantPages) {
-		t.Fatalf("second cycle page sequence = %v, want %v", requestedPages, wantPages)
+	wantSecond := []string{"فولاد:1", "وبملت:1", "فولاد:10", "فولاد:11", "فولاد:12", "فولاد:13",
+		"وبملت:2", "وبملت:3", "وبملت:4", "وبملت:5"}
+	if fmt.Sprint(requestedPages) != fmt.Sprint(wantSecond) {
+		t.Fatalf("second cycle page order = %v, want %v", requestedPages, wantSecond)
 	}
-	found, err = store.GetState(ctx, "collector.codal.search."+instrumentCode, &cursor)
-	if err != nil || !found {
-		t.Fatalf("read completed Codal pagination state: found=%v err=%v", found, err)
+	found, err = store.GetState(ctx, "collector.codal.search."+firstCode, &firstState)
+	if err != nil || !found || firstState.BackfillPage != totalPages+1 || firstState.BaselineBackfill {
+		t.Fatalf("completed first symbol cursor = %#v found=%v err=%v", firstState, found, err)
 	}
-	if cursor.BackfillPage != 0 || cursor.BaselineBackfill {
-		t.Fatalf("completed backfill cursor was not cleared: %#v", cursor)
+	found, err = store.GetState(ctx, "collector.codal.search."+secondCode, &secondState)
+	if err != nil || !found || secondState.BackfillPage != 6 || !secondState.BaselineBackfill {
+		t.Fatalf("resumed second symbol cursor = %#v found=%v err=%v", secondState, found, err)
 	}
-	messages, err := store.Messages(ctx, totalPages*pageSize+1)
+	messages, err := store.Messages(ctx, 600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(messages) != totalPages*pageSize {
-		t.Fatalf("stored %d Codal messages, want %d", len(messages), totalPages*pageSize)
+	if len(messages) != 18*pageSize {
+		t.Fatalf("stored %d Codal messages, want %d", len(messages), 18*pageSize)
 	}
 }

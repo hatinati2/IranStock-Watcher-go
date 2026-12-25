@@ -130,6 +130,13 @@ func normalizeBasePath(value string) (string, error) {
 	return path, nil
 }
 
+// SetCodalClient shares the Codal request gate with the background collector.
+func (s *Server) SetCodalClient(client *marketdata.CodalClient) {
+	if client != nil {
+		s.codal = client
+	}
+}
+
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
