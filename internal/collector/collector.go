@@ -103,7 +103,8 @@ func (c *Collector) RunDue(ctx context.Context) error {
 	tsetmcInterval := configuredInterval(settings["poll_interval"], defaultTSETMCInterval, minTSETMCInterval)
 	if status.TSETMC.NextRunAt.IsZero() || !now.Before(status.TSETMC.NextRunAt) {
 		providerCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		fetched, inserted, collectErr := c.collectTSETMC(providerCtx, settings)
+		allowDelivery := settings["send_history"] == "1" || !status.TSETMC.LastSuccessAt.IsZero()
+		fetched, inserted, collectErr := c.collectTSETMC(providerCtx, settings, allowDelivery)
 		cancel()
 		status.TSETMC = updatedProviderStatus(status.TSETMC, now, tsetmcInterval, inserted, collectErr)
 		if collectErr != nil {
@@ -118,15 +119,20 @@ func (c *Collector) RunDue(ctx context.Context) error {
 	codalEnabled := settings["codal_enabled"] == "1"
 	status.Codal.Enabled = codalEnabled
 	if !codalEnabled {
+		shouldSaveDisabledState := status.Codal.Enabled || !status.Codal.NextRunAt.IsZero()
+		status.Codal.Enabled = false
 		status.Codal.NextRunAt = time.Time{}
-		if err := c.saveStatus(ctx, status); err != nil {
-			cycleErrors = append(cycleErrors, err)
+		if shouldSaveDisabledState {
+			if err := c.saveStatus(ctx, status); err != nil {
+				cycleErrors = append(cycleErrors, err)
+			}
 		}
 	} else {
 		codalInterval := configuredInterval(settings["codal_interval"], defaultCodalInterval, minCodalInterval)
 		if status.Codal.NextRunAt.IsZero() || !now.Before(status.Codal.NextRunAt) {
 			providerCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			fetched, inserted, collectErr := c.collectCodal(providerCtx, settings)
+			allowDelivery := settings["send_history"] == "1" || !status.Codal.LastSuccessAt.IsZero()
+			fetched, inserted, collectErr := c.collectCodal(providerCtx, settings, allowDelivery)
 			cancel()
 			status.Codal = updatedProviderStatus(status.Codal, now, codalInterval, inserted, collectErr)
 			status.Codal.Enabled = true
@@ -156,14 +162,16 @@ func (c *Collector) RunOnce(ctx context.Context) (CycleResult, error) {
 	now := c.now()
 	result := CycleResult{}
 
-	fetched, inserted, tsetmcErr := c.collectTSETMC(ctx, settings)
+	allowTSETMCDelivery := settings["send_history"] == "1" || !status.TSETMC.LastSuccessAt.IsZero()
+	fetched, inserted, tsetmcErr := c.collectTSETMC(ctx, settings, allowTSETMCDelivery)
 	result.TSETMCFetched, result.TSETMCInserted = fetched, inserted
 	status.TSETMC = updatedProviderStatus(status.TSETMC, now, configuredInterval(settings["poll_interval"], defaultTSETMCInterval, minTSETMCInterval), inserted, tsetmcErr)
 
 	var codalErr error
 	if settings["codal_enabled"] == "1" {
 		status.Codal.Enabled = true
-		result.CodalFetched, result.CodalInserted, codalErr = c.collectCodal(ctx, settings)
+		allowCodalDelivery := settings["send_history"] == "1" || !status.Codal.LastSuccessAt.IsZero()
+		result.CodalFetched, result.CodalInserted, codalErr = c.collectCodal(ctx, settings, allowCodalDelivery)
 		status.Codal = updatedProviderStatus(status.Codal, now, configuredInterval(settings["codal_interval"], defaultCodalInterval, minCodalInterval), result.CodalInserted, codalErr)
 		status.Codal.Enabled = true
 	} else {
@@ -241,13 +249,16 @@ func retryAfter(err error) time.Duration {
 	return 0
 }
 
-func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]string) (fetched, inserted int, err error) {
+func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]string, allowDelivery bool) (fetched, inserted int, err error) {
 	messages, err := c.tsetmc.MessagesByFlow(ctx, supervisorFlow, supervisorMessageTop)
 	if err != nil {
 		return 0, 0, err
 	}
 	fetched = len(messages)
-	destinations := telegramDestinations(settings, "tsetmc")
+	var destinations []string
+	if allowDelivery {
+		destinations = telegramDestinations(settings, "tsetmc")
+	}
 	for _, message := range messages {
 		title := strings.TrimSpace(message.Title)
 		if title == "" {
@@ -275,12 +286,15 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 	return fetched, inserted, nil
 }
 
-func (c *Collector) collectCodal(ctx context.Context, settings map[string]string) (fetched, inserted int, err error) {
+func (c *Collector) collectCodal(ctx context.Context, settings map[string]string, allowDelivery bool) (fetched, inserted int, err error) {
 	items, err := c.store.Watchlist(ctx)
 	if err != nil {
 		return 0, 0, fmt.Errorf("read watchlist for Codal: %w", err)
 	}
-	destinations := telegramDestinations(settings, "codal")
+	var destinations []string
+	if allowDelivery {
+		destinations = telegramDestinations(settings, "codal")
+	}
 	var cycleErrors []error
 	for i, watchItem := range items {
 		if ctx.Err() != nil {
@@ -289,7 +303,9 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 		filings, fetchErr := c.tsetmc.CodalByInsCode(ctx, codalItemsPerSymbol, watchItem.InstrumentCode)
 		if fetchErr != nil {
 			cycleErrors = append(cycleErrors, fmt.Errorf("%s: %w", watchItem.Symbol, fetchErr))
-			if errors.Is(fetchErr, marketdata.ErrRateLimited) {
+			var upstream *marketdata.HTTPError
+			if errors.Is(fetchErr, marketdata.ErrRateLimited) ||
+				(errors.As(fetchErr, &upstream) && upstream.StatusCode == http.StatusForbidden) {
 				break
 			}
 			continue
