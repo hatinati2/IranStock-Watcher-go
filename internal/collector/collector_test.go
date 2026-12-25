@@ -25,7 +25,7 @@ func TestRunOnceCollectsAndDeduplicatesMarketAndCodalMessages(t *testing.T) {
 			_, _ = io.WriteString(w, `{"msg":[
 				{"tseMsgIdn":268111,"dEven":20261225,"hEven":172724,"tseTitle":"توقف نماد فولاد","tseDesc":"به اطلاع می‌رساند...","flow":0}
 			]}`)
-		case "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567":
+		case "/api/Codal/GetPreparedDataByInsCode/20/12345678901234567":
 			codalCalls.Add(1)
 			_, _ = io.WriteString(w, `{"preparedData":[
 				{"id":901,"symbol":"فولاد","name":"فولاد مبارکه","title":"گزارش فعالیت ماهانه","publishDateTime_Gregorian":"2026-12-25T09:30:00","publishDateTime_DEven":20261225,"mainTableRowID":778899,"hasPDFReport":1,"tracingNo":"123450"}
@@ -256,7 +256,7 @@ func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 				{"tseMsgIdn":603,"dEven":20261225,"hEven":3,"tseTitle":"گزارش فعالیت ماهانه","tseDesc":"عملکرد شرکت","flow":0},
 				{"tseMsgIdn":604,"dEven":20261225,"hEven":4,"tseTitle":"توقف نماد فولاد","tseDesc":"توقف","flow":0}
 			]}`)
-		case "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567":
+		case "/api/Codal/GetPreparedDataByInsCode/20/12345678901234567":
 			_, _ = io.WriteString(w, `{"preparedData":[
 				{"id":9901,"symbol":"فولاد","name":"فولاد مبارکه","title":"گزارش فعالیت ماهانه","publishDateTime_Gregorian":"2026-12-25T09:30:00","publishDateTime_DEven":20261225,"tracingNo":"123450"}
 			]}`)
@@ -327,7 +327,7 @@ func TestCollectorAppliesJalaliStartDateInclusivelyToTSETMCAndCodal(t *testing.T
 				{"tseMsgIdn":711,"dEven":20261216,"hEven":93000,"tseTitle":"در تاریخ شروع","tseDesc":"مجاز","flow":0},
 				{"tseMsgIdn":712,"dEven":20261225,"hEven":93000,"tseTitle":"بعد از تاریخ شروع","tseDesc":"جدید","flow":0}
 			]}`)
-		case "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567":
+		case "/api/Codal/GetPreparedDataByInsCode/20/12345678901234567":
 			_, _ = io.WriteString(w, `{"preparedData":[
 				{"id":971,"symbol":"فولاد","title":"گزارش قبل از تاریخ شروع","publishDateTime_Gregorian":"2026-12-15T10:00:00","publishDateTime_DEven":20261215,"tracingNo":"971"},
 				{"id":972,"symbol":"فولاد","title":"گزارش در تاریخ شروع","publishDateTime_Gregorian":"2026-12-16T10:00:00","publishDateTime_DEven":20261216,"tracingNo":"972"},

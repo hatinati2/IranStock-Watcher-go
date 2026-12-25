@@ -25,7 +25,7 @@ const (
 	StatusStateKey        = "collector.status"
 	supervisorFlow        = "0"
 	supervisorMessageTop  = 200
-	codalItemsPerSymbol   = 10
+	codalItemsPerSymbol   = 20
 	minTSETMCInterval     = 15 * time.Second
 	minCodalInterval      = 60 * time.Second
 	defaultTSETMCInterval = 45 * time.Second
@@ -572,10 +572,8 @@ func (c *Collector) collectCodalPreparedSymbol(
 				inserted++
 			}
 		}
-		if i < len(items)-1 {
-			if err := sleepContext(ctx, 150*time.Millisecond); err != nil {
-				return fetched, inserted, errors.Join(append(cycleErrors, err)...)
-			}
+		if err := sleepContext(ctx, 350*time.Millisecond); err != nil {
+			return fetched, inserted, errors.Join(append(cycleErrors, err)...)
 		}
 	}
 	return fetched, inserted, errors.Join(cycleErrors...)

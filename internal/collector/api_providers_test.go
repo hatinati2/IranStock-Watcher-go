@@ -27,7 +27,7 @@ func TestCodalProviderFallsBackFromPerSymbolToGlobalPreparedFeed(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/Msg/GetMsgByFlow/0/200":
 			_, _ = io.WriteString(w, `{"msg":[]}`)
-		case "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567":
+		case "/api/Codal/GetPreparedDataByInsCode/20/12345678901234567":
 			perSymbolCalls++
 			http.Error(w, "source unavailable", http.StatusServiceUnavailable)
 		case "/api/Codal/GetPreparedData/100":
@@ -583,8 +583,8 @@ func TestBrsAPICodalUsesPythonSplitPageBudgetAndPersistentSeenCursor(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(requested, ","); got != "1,5,6" {
-		t.Fatalf("second BrsApi page order = %s, want head page then backfill pages 5,6", got)
+	if got := strings.Join(requested, ","); got != "1,2,5,6" {
+		t.Fatalf("second BrsApi page order = %s, want head pages 1,2 then backfill pages 5,6", got)
 	}
 	if second.CodalInserted != 40 {
 		t.Fatalf("second BrsApi inserted %d reports, want 40", second.CodalInserted)
