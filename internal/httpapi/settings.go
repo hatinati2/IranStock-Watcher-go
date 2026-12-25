@@ -1,17 +1,24 @@
 package httpapi
 
 import (
- "fmt"
- "html/template"
- "net/http"
- "strconv"
- "strings"
+	"fmt"
+	"html/template"
+	"net/http"
+	"strconv"
+	"strings"
 )
 
 type settingsPageData struct {
- Username, BasePath, CSRFToken, Error string
- Values map[string]string
- Saved, TokenConfigured, APIHashConfigured, ProxyConfigured, ProxyPoolConfigured bool
+	Username            string
+	BasePath            string
+	CSRFToken           string
+	Values              map[string]string
+	TokenConfigured     bool
+	APIHashConfigured   bool
+	ProxyConfigured     bool
+	ProxyPoolConfigured bool
+	Error               string
+	Saved               bool
 }
 
 var settingsPage = template.Must(template.New("settings").Parse(`<!doctype html>
@@ -26,7 +33,7 @@ var settingsPage = template.Must(template.New("settings").Parse(`<!doctype html>
 <div><label>فاصله بررسی کدال (ثانیه)</label><input type="number" min="5" max="86400" required name="codal_interval" value="{{index .Values "codal_interval"}}"></div></div>
 <div class="check"><input type="checkbox" name="codal_enabled" value="1" {{if eq (index .Values "codal_enabled") "1"}}checked{{end}}>پایش کدال فعال باشد</div>
 <div class="check"><input type="checkbox" name="send_history" value="1" {{if eq (index .Values "send_history") "1"}}checked{{end}}>ارسال سوابق مجاز باشد</div>
-<div class="grid"><div><label>کلمات کلیدی مجاز (هر خط یک عبارت)</label><textarea name="include_keywords">{{index .Values "include_keywords"}}</textarea></div><div><label>کلمات کلیدی مستثنا</label><textarea name="exclude_keywords">{{index .Values "exclude_keywords"}}</textarea></div></div></section>
+<div class="grid"><div><label>کلمات کلیدی مجاز</label><textarea name="include_keywords">{{index .Values "include_keywords"}}</textarea></div><div><label>کلمات کلیدی مستثنا</label><textarea name="exclude_keywords">{{index .Values "exclude_keywords"}}</textarea></div></div></section>
 <section class="card"><h3>تنظیمات تلگرام</h3><div class="grid">
 <div><label>توکن ربات</label><input type="password" name="telegram_token" autocomplete="new-password" placeholder="{{if .TokenConfigured}}ذخیره شده؛ برای تغییر مقدار وارد کنید{{else}}هنوز تنظیم نشده{{end}}"><small>مقدار قبلی نمایش داده نمی‌شود؛ خالی بگذارید تا حفظ شود.</small><div class="check"><input type="checkbox" name="clear_telegram_token" value="1">پاک کردن توکن</div></div>
 <div><label>شناسه چت اصلی</label><input name="telegram_chat_id" value="{{index .Values "telegram_chat_id"}}"></div>
@@ -40,58 +47,145 @@ var settingsPage = template.Must(template.New("settings").Parse(`<!doctype html>
 </div><small>ذخیره پراکسی به‌تنهایی تونل یا سرویس شبکه‌ای ایجاد نمی‌کند.</small></section><button type="submit">ذخیره تنظیمات</button></form></main></html>`))
 
 func (s *Server) settingsGET(w http.ResponseWriter, r *http.Request) {
- current, ok := s.sessions.load(r)
- if !ok || !current.Authenticated { http.Redirect(w,r,s.basePath+"/login",http.StatusSeeOther); return }
- values, err := s.store.Settings(r.Context()); if err != nil { http.Error(w,"خواندن تنظیمات ناموفق بود.",500); return }
- s.renderSettings(w,current.Username,current.CSRFToken,values,"",r.URL.Query().Get("saved")=="1",200)
+	current, ok := s.sessions.load(r)
+	if !ok || !current.Authenticated {
+		http.Redirect(w, r, s.basePath+"/login", http.StatusSeeOther)
+		return
+	}
+	values, err := s.store.Settings(r.Context())
+	if err != nil {
+		http.Error(w, "خواندن تنظیمات ناموفق بود.", http.StatusInternalServerError)
+		return
+	}
+	s.renderSettings(w, current.Username, current.CSRFToken, values, "", r.URL.Query().Get("saved") == "1", http.StatusOK)
 }
+
 func (s *Server) settingsPOST(w http.ResponseWriter, r *http.Request) {
- current, ok := s.sessions.load(r); if !ok || !current.Authenticated { http.Redirect(w,r,s.basePath+"/login",http.StatusSeeOther); return }
- poll, err := strconv.Atoi(strings.TrimSpace(r.FormValue("poll_interval")))
- if err != nil || poll<5 || poll>86400 { s.renderSettingsError(w,r,current,"فاصله بررسی بازار باید بین ۵ تا ۸۶۴۰۰ ثانیه باشد."); return }
- codal, err := strconv.Atoi(strings.TrimSpace(r.FormValue("codal_interval")))
- if err != nil || codal<5 || codal>86400 { s.renderSettingsError(w,r,current,"فاصله بررسی کدال باید بین ۵ تا ۸۶۴۰۰ ثانیه باشد."); return }
- startDate, include, exclude := strings.TrimSpace(r.FormValue("start_date")),r.FormValue("include_keywords"),r.FormValue("exclude_keywords")
- if len(startDate)>40 || len(include)>10000 || len(exclude)>10000 { s.renderSettingsError(w,r,current,"یکی از مقادیر بیش از حد مجاز طولانی است."); return }
- values:=map[string]string{
-  "start_date":startDate,"poll_interval":strconv.Itoa(poll),"codal_interval":strconv.Itoa(codal),
-  "codal_enabled":checkboxValue(r,"codal_enabled"),"send_history":checkboxValue(r,"send_history"),
-  "include_keywords":include,"exclude_keywords":exclude,
-  "telegram_chat_id":strings.TrimSpace(r.FormValue("telegram_chat_id")),
-  "telegram_channel_id":strings.TrimSpace(r.FormValue("telegram_channel_id")),
-  "telegram_tsetmc_channel_id":strings.TrimSpace(r.FormValue("telegram_tsetmc_channel_id")),
-  "telegram_codal_channel_id":strings.TrimSpace(r.FormValue("telegram_codal_channel_id")),
-  "telegram_api_id":strings.TrimSpace(r.FormValue("telegram_api_id")),
- }
- currentValues, err:=s.store.Settings(r.Context()); if err!=nil { http.Error(w,"خواندن تنظیمات فعلی ناموفق بود.",500); return }
- for _, secret:=range []struct{field,clear string}{{"telegram_token","clear_telegram_token"},{"telegram_api_hash","clear_telegram_api_hash"},{"telegram_proxy","clear_telegram_proxy"},{"telegram_proxy_pool","clear_telegram_proxy_pool"}} {
-  value:=strings.TrimSpace(r.FormValue(secret.field))
-  switch { case checkboxValue(r,secret.clear)=="1": values[secret.field]=""
-  case value!="": if len(value)>12000 { s.renderSettingsError(w,r,current,"مقدار محرمانه بیش از حد مجاز طولانی است."); return }; values[secret.field]=value
-  default: values[secret.field]=currentValues[secret.field] }
- }
- for key,value:=range values { if len(value)>12000 { s.renderSettingsError(w,r,current,fmt.Sprintf("مقدار تنظیم %s بیش از حد طولانی است.",key)); return } }
- if err:=s.store.SaveSettings(r.Context(),values); err!=nil { http.Error(w,"ذخیره تنظیمات ناموفق بود.",500); return }
- http.Redirect(w,r,s.basePath+"/settings?saved=1",http.StatusSeeOther)
+	current, ok := s.sessions.load(r)
+	if !ok || !current.Authenticated {
+		http.Redirect(w, r, s.basePath+"/login", http.StatusSeeOther)
+		return
+	}
+	poll, err := strconv.Atoi(strings.TrimSpace(r.FormValue("poll_interval")))
+	if err != nil || poll < 5 || poll > 86400 {
+		s.renderSettingsError(w, r, current, "فاصله بررسی بازار باید بین ۵ تا ۸۶۴۰۰ ثانیه باشد.")
+		return
+	}
+	codal, err := strconv.Atoi(strings.TrimSpace(r.FormValue("codal_interval")))
+	if err != nil || codal < 5 || codal > 86400 {
+		s.renderSettingsError(w, r, current, "فاصله بررسی کدال باید بین ۵ تا ۸۶۴۰۰ ثانیه باشد.")
+		return
+	}
+	startDate := strings.TrimSpace(r.FormValue("start_date"))
+	include, exclude := r.FormValue("include_keywords"), r.FormValue("exclude_keywords")
+	if len(startDate) > 40 || len(include) > 10000 || len(exclude) > 10000 {
+		s.renderSettingsError(w, r, current, "یکی از مقادیر بیش از حد مجاز طولانی است.")
+		return
+	}
+	values := map[string]string{
+		"start_date": startDate,
+		"poll_interval": strconv.Itoa(poll),
+		"codal_interval": strconv.Itoa(codal),
+		"codal_enabled": checkboxValue(r, "codal_enabled"),
+		"send_history": checkboxValue(r, "send_history"),
+		"include_keywords": include,
+		"exclude_keywords": exclude,
+		"telegram_chat_id": strings.TrimSpace(r.FormValue("telegram_chat_id")),
+		"telegram_channel_id": strings.TrimSpace(r.FormValue("telegram_channel_id")),
+		"telegram_tsetmc_channel_id": strings.TrimSpace(r.FormValue("telegram_tsetmc_channel_id")),
+		"telegram_codal_channel_id": strings.TrimSpace(r.FormValue("telegram_codal_channel_id")),
+		"telegram_api_id": strings.TrimSpace(r.FormValue("telegram_api_id")),
+	}
+	currentValues, err := s.store.Settings(r.Context())
+	if err != nil {
+		http.Error(w, "خواندن تنظیمات فعلی ناموفق بود.", http.StatusInternalServerError)
+		return
+	}
+	secrets := []struct{ field, clear string }{
+		{"telegram_token", "clear_telegram_token"},
+		{"telegram_api_hash", "clear_telegram_api_hash"},
+		{"telegram_proxy", "clear_telegram_proxy"},
+		{"telegram_proxy_pool", "clear_telegram_proxy_pool"},
+	}
+	for _, secret := range secrets {
+		value := strings.TrimSpace(r.FormValue(secret.field))
+		switch {
+		case checkboxValue(r, secret.clear) == "1":
+			values[secret.field] = ""
+		case value != "":
+			if len(value) > 12000 {
+				s.renderSettingsError(w, r, current, "مقدار محرمانه بیش از حد مجاز طولانی است.")
+				return
+			}
+			values[secret.field] = value
+		default:
+			values[secret.field] = currentValues[secret.field]
+		}
+	}
+	for key, value := range values {
+		if len(value) > 12000 {
+			s.renderSettingsError(w, r, current, fmt.Sprintf("مقدار تنظیم %s بیش از حد طولانی است.", key))
+			return
+		}
+	}
+	if err := s.store.SaveSettings(r.Context(), values); err != nil {
+		http.Error(w, "ذخیره تنظیمات ناموفق بود.", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, s.basePath+"/settings?saved=1", http.StatusSeeOther)
 }
-func checkboxValue(r *http.Request,key string) string { if r.FormValue(key)=="1" || strings.EqualFold(r.FormValue(key),"on") { return "1" }; return "0" }
-func (s *Server) renderSettingsError(w http.ResponseWriter,r *http.Request,current *webSession,message string) {
- values,err:=s.store.Settings(r.Context()); if err!=nil { http.Error(w,"خواندن تنظیمات ناموفق بود.",500); return }
- for key,value:=range map[string]string{
-  "start_date":r.FormValue("start_date"),"poll_interval":r.FormValue("poll_interval"),"codal_interval":r.FormValue("codal_interval"),
-  "codal_enabled":checkboxValue(r,"codal_enabled"),"send_history":checkboxValue(r,"send_history"),
-  "include_keywords":r.FormValue("include_keywords"),"exclude_keywords":r.FormValue("exclude_keywords"),
-  "telegram_chat_id":r.FormValue("telegram_chat_id"),"telegram_channel_id":r.FormValue("telegram_channel_id"),
-  "telegram_tsetmc_channel_id":r.FormValue("telegram_tsetmc_channel_id"),"telegram_codal_channel_id":r.FormValue("telegram_codal_channel_id"),
-  "telegram_api_id":r.FormValue("telegram_api_id"),
- } { values[key]=value }
- s.renderSettings(w,current.Username,current.CSRFToken,values,message,false,400)
+
+func checkboxValue(r *http.Request, key string) string {
+	if r.FormValue(key) == "1" || strings.EqualFold(r.FormValue(key), "on") {
+		return "1"
+	}
+	return "0"
 }
-func (s *Server) renderSettings(w http.ResponseWriter,username,csrf string,values map[string]string,message string,saved bool,status int) {
- data:=settingsPageData{Username:username,BasePath:s.basePath,CSRFToken:csrf,Values:map[string]string{},Error:message,Saved:saved,
-  TokenConfigured:values["telegram_token"]!="",APIHashConfigured:values["telegram_api_hash"]!="",
-  ProxyConfigured:values["telegram_proxy"]!="",ProxyPoolConfigured:values["telegram_proxy_pool"]!=""}
- for key,value:=range values { switch key {case "telegram_token","telegram_api_hash","telegram_proxy","telegram_proxy_pool":continue}; data.Values[key]=value }
- w.Header().Set("Cache-Control","no-store"); w.Header().Set("Content-Type","text/html; charset=utf-8"); w.WriteHeader(status)
- _=settingsPage.Execute(w,data)
+
+func (s *Server) renderSettingsError(w http.ResponseWriter, r *http.Request, current *webSession, message string) {
+	values, err := s.store.Settings(r.Context())
+	if err != nil {
+		http.Error(w, "خواندن تنظیمات ناموفق بود.", http.StatusInternalServerError)
+		return
+	}
+	formValues := map[string]string{
+		"start_date": r.FormValue("start_date"),
+		"poll_interval": r.FormValue("poll_interval"),
+		"codal_interval": r.FormValue("codal_interval"),
+		"codal_enabled": checkboxValue(r, "codal_enabled"),
+		"send_history": checkboxValue(r, "send_history"),
+		"include_keywords": r.FormValue("include_keywords"),
+		"exclude_keywords": r.FormValue("exclude_keywords"),
+		"telegram_chat_id": r.FormValue("telegram_chat_id"),
+		"telegram_channel_id": r.FormValue("telegram_channel_id"),
+		"telegram_tsetmc_channel_id": r.FormValue("telegram_tsetmc_channel_id"),
+		"telegram_codal_channel_id": r.FormValue("telegram_codal_channel_id"),
+		"telegram_api_id": r.FormValue("telegram_api_id"),
+	}
+	for key, value := range formValues {
+		values[key] = value
+	}
+	s.renderSettings(w, current.Username, current.CSRFToken, values, message, false, http.StatusBadRequest)
+}
+
+func (s *Server) renderSettings(w http.ResponseWriter, username, csrf string, values map[string]string, message string, saved bool, status int) {
+	data := settingsPageData{
+		Username: username, BasePath: s.basePath, CSRFToken: csrf,
+		Values: map[string]string{}, Error: message, Saved: saved,
+		TokenConfigured: values["telegram_token"] != "",
+		APIHashConfigured: values["telegram_api_hash"] != "",
+		ProxyConfigured: values["telegram_proxy"] != "",
+		ProxyPoolConfigured: values["telegram_proxy_pool"] != "",
+	}
+	for key, value := range values {
+		switch key {
+		case "telegram_token", "telegram_api_hash", "telegram_proxy", "telegram_proxy_pool":
+			continue
+		}
+		data.Values[key] = value
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = settingsPage.Execute(w, data)
 }

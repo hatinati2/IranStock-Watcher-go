@@ -272,56 +272,231 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
-
 func loginAsAdmin(t *testing.T, server *Server) *http.Cookie {
- t.Helper()
- get:=httptest.NewRequest(http.MethodGet,"/panel/login",nil);rec:=httptest.NewRecorder();server.Handler().ServeHTTP(rec,get)
- cookies:=rec.Result().Cookies();if len(cookies)==0{t.Fatal("no anonymous session cookie")};cookie:=cookies[0]
- token:=csrfFromHTML(t,rec.Body.String());form:=url.Values{"csrf":{token},"username":{"admin"},"password":{"correct password"}}
- post:=httptest.NewRequest(http.MethodPost,"/panel/login",strings.NewReader(form.Encode()));post.Header.Set("Content-Type","application/x-www-form-urlencoded");post.AddCookie(cookie)
- postRec:=httptest.NewRecorder();server.Handler().ServeHTTP(postRec,post);if postRec.Code!=http.StatusSeeOther{t.Fatalf("login status %d: %s",postRec.Code,postRec.Body.String())}
- issued:=postRec.Result().Cookies();if len(issued)==0{t.Fatal("no authenticated cookie")};return issued[0]
+	t.Helper()
+
+	get := httptest.NewRequest(http.MethodGet, "/panel/login", nil)
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, get)
+
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("no anonymous session cookie")
+	}
+	cookie := cookies[0]
+	token := csrfFromHTML(t, rec.Body.String())
+	form := url.Values{"csrf": {token}, "username": {"admin"}, "password": {"correct password"}}
+
+	post := httptest.NewRequest(http.MethodPost, "/panel/login", strings.NewReader(form.Encode()))
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	post.AddCookie(cookie)
+	postRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(postRec, post)
+	if postRec.Code != http.StatusSeeOther {
+		t.Fatalf("login status %d: %s", postRec.Code, postRec.Body.String())
+	}
+	issued := postRec.Result().Cookies()
+	if len(issued) == 0 {
+		t.Fatal("no authenticated cookie")
+	}
+	return issued[0]
 }
+
 func TestAdminSettingsSaveAndSecretPreservation(t *testing.T) {
- server:=newTestServer(t,"/panel");ctx:=context.Background()
- if err:=server.store.SaveSettings(ctx,map[string]string{"telegram_token":"123456:secret-token","telegram_api_hash":"secret-api-hash","telegram_proxy":"socks5://user:pass@example.invalid:1080","telegram_proxy_pool":"proxy-one-secret"});err!=nil{t.Fatal(err)}
- cookie:=loginAsAdmin(t,server);get:=httptest.NewRequest(http.MethodGet,"/panel/settings",nil);get.AddCookie(cookie);rec:=httptest.NewRecorder();server.Handler().ServeHTTP(rec,get)
- if rec.Code!=200{t.Fatalf("settings GET %d",rec.Code)}
- for _,secret:=range []string{"123456:secret-token","secret-api-hash","user:pass@example.invalid","proxy-one-secret"}{if strings.Contains(rec.Body.String(),secret){t.Fatalf("secret leaked: %s",secret)}}
- csrf:=csrfFromHTML(t,rec.Body.String())
- form:=url.Values{"csrf":{csrf},"start_date":{"1405/09/20"},"poll_interval":{"90"},"codal_interval":{"300"},"codal_enabled":{"1"},"send_history":{"1"},"include_keywords":{"افزایش سرمایه\nمجمع"},"exclude_keywords":{"لغو"},"telegram_chat_id":{"12345"},"telegram_channel_id":{"@main"},"telegram_tsetmc_channel_id":{"@market"},"telegram_codal_channel_id":{"@codal"},"telegram_api_id":{"123456"}}
- post:=httptest.NewRequest(http.MethodPost,"/panel/settings",strings.NewReader(form.Encode()));post.Header.Set("Content-Type","application/x-www-form-urlencoded");post.AddCookie(cookie)
- postRec:=httptest.NewRecorder();server.Handler().ServeHTTP(postRec,post)
- if postRec.Code!=http.StatusSeeOther||postRec.Header().Get("Location")!="/panel/settings?saved=1"{t.Fatalf("settings post=%d %s %s",postRec.Code,postRec.Header().Get("Location"),postRec.Body.String())}
- got,err:=server.store.Settings(ctx);if err!=nil{t.Fatal(err)}
- if got["poll_interval"]!="90"||got["codal_interval"]!="300"||got["codal_enabled"]!="1"||got["send_history"]!="1"{t.Fatalf("settings not saved: %#v",got)}
- if got["telegram_token"]!="123456:secret-token"||got["telegram_api_hash"]!="secret-api-hash"||got["telegram_proxy"]!="socks5://user:pass@example.invalid:1080"||got["telegram_proxy_pool"]!="proxy-one-secret"{t.Fatalf("blank secret inputs did not preserve secrets: %#v",got)}
+	server := newTestServer(t, "/panel")
+	ctx := context.Background()
+	secrets := map[string]string{
+		"telegram_token":     "123456:secret-token",
+		"telegram_api_hash":  "secret-api-hash",
+		"telegram_proxy":     "socks5://user:pass@example.invalid:1080",
+		"telegram_proxy_pool": "proxy-one-secret",
+	}
+	if err := server.store.SaveSettings(ctx, secrets); err != nil {
+		t.Fatal(err)
+	}
+
+	cookie := loginAsAdmin(t, server)
+	get := httptest.NewRequest(http.MethodGet, "/panel/settings", nil)
+	get.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, get)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("settings GET %d", rec.Code)
+	}
+	for _, secret := range []string{
+		"123456:secret-token",
+		"secret-api-hash",
+		"user:pass@example.invalid",
+		"proxy-one-secret",
+	} {
+		if strings.Contains(rec.Body.String(), secret) {
+			t.Fatalf("secret leaked: %s", secret)
+		}
+	}
+	csrf := csrfFromHTML(t, rec.Body.String())
+	form := url.Values{
+		"csrf":                       {csrf},
+		"start_date":                 {"1405/09/20"},
+		"poll_interval":              {"90"},
+		"codal_interval":             {"300"},
+		"codal_enabled":              {"1"},
+		"send_history":               {"1"},
+		"include_keywords":           {"افزایش سرمایه\nمجمع"},
+		"exclude_keywords":           {"لغو"},
+		"telegram_chat_id":           {"12345"},
+		"telegram_channel_id":        {"@main"},
+		"telegram_tsetmc_channel_id": {"@market"},
+		"telegram_codal_channel_id":  {"@codal"},
+		"telegram_api_id":            {"123456"},
+	}
+
+	post := httptest.NewRequest(http.MethodPost, "/panel/settings", strings.NewReader(form.Encode()))
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	post.AddCookie(cookie)
+	postRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(postRec, post)
+	if postRec.Code != http.StatusSeeOther || postRec.Header().Get("Location") != "/panel/settings?saved=1" {
+		t.Fatalf("settings post=%d %s %s", postRec.Code, postRec.Header().Get("Location"), postRec.Body.String())
+	}
+
+	got, err := server.store.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["poll_interval"] != "90" || got["codal_interval"] != "300" ||
+		got["codal_enabled"] != "1" || got["send_history"] != "1" {
+		t.Fatalf("settings not saved: %#v", got)
+	}
+	for key, expected := range secrets {
+		if got[key] != expected {
+			t.Fatalf("blank secret inputs did not preserve %s", key)
+		}
+	}
 }
+
 func TestAdminSettingsCanClearSecretsAndRejectInvalidIntervals(t *testing.T) {
- server:=newTestServer(t,"/panel");if err:=server.store.SaveSettings(context.Background(),map[string]string{"telegram_token":"saved-token"});err!=nil{t.Fatal(err)}
- cookie:=loginAsAdmin(t,server);get:=httptest.NewRequest(http.MethodGet,"/panel/settings",nil);get.AddCookie(cookie);gr:=httptest.NewRecorder();server.Handler().ServeHTTP(gr,get);csrf:=csrfFromHTML(t,gr.Body.String())
- invalid:=url.Values{"csrf":{csrf},"poll_interval":{"1"},"codal_interval":{"120"}}
- bad:=httptest.NewRequest(http.MethodPost,"/panel/settings",strings.NewReader(invalid.Encode()));bad.Header.Set("Content-Type","application/x-www-form-urlencoded");bad.AddCookie(cookie);badRec:=httptest.NewRecorder();server.Handler().ServeHTTP(badRec,bad)
- if badRec.Code!=http.StatusBadRequest{t.Fatalf("bad interval status %d",badRec.Code)}
- clear:=url.Values{"csrf":{csrf},"poll_interval":{"45"},"codal_interval":{"120"},"clear_telegram_token":{"1"}}
- req:=httptest.NewRequest(http.MethodPost,"/panel/settings",strings.NewReader(clear.Encode()));req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.AddCookie(cookie);clearRec:=httptest.NewRecorder();server.Handler().ServeHTTP(clearRec,req)
- if clearRec.Code!=http.StatusSeeOther{t.Fatalf("clear settings status %d body %s",clearRec.Code,clearRec.Body.String())}
- values,err:=server.store.Settings(context.Background());if err!=nil{t.Fatal(err)};if values["telegram_token"]!=""{t.Fatalf("token not cleared: %q",values["telegram_token"])}
+	server := newTestServer(t, "/panel")
+	if err := server.store.SaveSettings(context.Background(), map[string]string{
+		"telegram_token": "saved-token",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cookie := loginAsAdmin(t, server)
+	get := httptest.NewRequest(http.MethodGet, "/panel/settings", nil)
+	get.AddCookie(cookie)
+	gr := httptest.NewRecorder()
+	server.Handler().ServeHTTP(gr, get)
+	csrf := csrfFromHTML(t, gr.Body.String())
+
+	invalid := url.Values{
+		"csrf":          {csrf},
+		"poll_interval": {"1"},
+		"codal_interval": {"120"},
+	}
+	bad := httptest.NewRequest(http.MethodPost, "/panel/settings", strings.NewReader(invalid.Encode()))
+	bad.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	bad.AddCookie(cookie)
+	badRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("bad interval status %d", badRec.Code)
+	}
+
+	clear := url.Values{
+		"csrf":                {csrf},
+		"poll_interval":       {"45"},
+		"codal_interval":      {"120"},
+		"clear_telegram_token": {"1"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/panel/settings", strings.NewReader(clear.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	clearRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(clearRec, req)
+	if clearRec.Code != http.StatusSeeOther {
+		t.Fatalf("clear settings status %d body %s", clearRec.Code, clearRec.Body.String())
+	}
+
+	values, err := server.store.Settings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["telegram_token"] != "" {
+		t.Fatalf("token not cleared: %q", values["telegram_token"])
+	}
 }
+
 func TestAdminWatchlistAddListAndDelete(t *testing.T) {
- server:=newTestServer(t,"/panel");cookie:=loginAsAdmin(t,server)
- get:=httptest.NewRequest(http.MethodGet,"/panel/watchlist",nil);get.AddCookie(cookie);gr:=httptest.NewRecorder();server.Handler().ServeHTTP(gr,get);csrf:=csrfFromHTML(t,gr.Body.String())
- form:=url.Values{"csrf":{csrf},"ins_code":{"123456789012"},"symbol":{"فولاد"},"name":{"فولاد مبارکه"},"flow":{"بورس"}}
- post:=httptest.NewRequest(http.MethodPost,"/panel/watchlist/add",strings.NewReader(form.Encode()));post.Header.Set("Content-Type","application/x-www-form-urlencoded");post.AddCookie(cookie);pr:=httptest.NewRecorder();server.Handler().ServeHTTP(pr,post)
- if pr.Code!=http.StatusSeeOther||pr.Header().Get("Location")!="/panel/watchlist?result=added"{t.Fatalf("add result %d %q %s",pr.Code,pr.Header().Get("Location"),pr.Body.String())}
- list:=httptest.NewRequest(http.MethodGet,"/panel/watchlist",nil);list.AddCookie(cookie);lr:=httptest.NewRecorder();server.Handler().ServeHTTP(lr,list)
- if !strings.Contains(lr.Body.String(),"فولاد مبارکه"){t.Fatalf("item missing from page: %s",lr.Body.String())};deleteCSRF:=csrfFromHTML(t,lr.Body.String())
- delForm:=url.Values{"csrf":{deleteCSRF},"ins_code":{"123456789012"}};del:=httptest.NewRequest(http.MethodPost,"/panel/watchlist/delete",strings.NewReader(delForm.Encode()));del.Header.Set("Content-Type","application/x-www-form-urlencoded");del.AddCookie(cookie);dr:=httptest.NewRecorder();server.Handler().ServeHTTP(dr,del)
- if dr.Code!=http.StatusSeeOther{t.Fatalf("delete status %d: %s",dr.Code,dr.Body.String())};items,err:=server.store.Watchlist(context.Background());if err!=nil{t.Fatal(err)};if len(items)!=0{t.Fatalf("watchlist still has %d items",len(items))}
+	server := newTestServer(t, "/panel")
+	cookie := loginAsAdmin(t, server)
+
+	get := httptest.NewRequest(http.MethodGet, "/panel/watchlist", nil)
+	get.AddCookie(cookie)
+	gr := httptest.NewRecorder()
+	server.Handler().ServeHTTP(gr, get)
+	csrf := csrfFromHTML(t, gr.Body.String())
+
+	form := url.Values{
+		"csrf":     {csrf},
+		"ins_code": {"123456789012"},
+		"symbol":   {"فولاد"},
+		"name":     {"فولاد مبارکه"},
+		"flow":     {"بورس"},
+	}
+	post := httptest.NewRequest(http.MethodPost, "/panel/watchlist/add", strings.NewReader(form.Encode()))
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	post.AddCookie(cookie)
+	pr := httptest.NewRecorder()
+	server.Handler().ServeHTTP(pr, post)
+	if pr.Code != http.StatusSeeOther || pr.Header().Get("Location") != "/panel/watchlist?result=added" {
+		t.Fatalf("add result %d %q %s", pr.Code, pr.Header().Get("Location"), pr.Body.String())
+	}
+
+	list := httptest.NewRequest(http.MethodGet, "/panel/watchlist", nil)
+	list.AddCookie(cookie)
+	lr := httptest.NewRecorder()
+	server.Handler().ServeHTTP(lr, list)
+	if !strings.Contains(lr.Body.String(), "فولاد مبارکه") {
+		t.Fatalf("watchlist item missing: %s", lr.Body.String())
+	}
+	deleteCSRF := csrfFromHTML(t, lr.Body.String())
+	deleteForm := url.Values{
+		"csrf":     {deleteCSRF},
+		"ins_code": {"123456789012"},
+	}
+	del := httptest.NewRequest(http.MethodPost, "/panel/watchlist/delete", strings.NewReader(deleteForm.Encode()))
+	del.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	del.AddCookie(cookie)
+	dr := httptest.NewRecorder()
+	server.Handler().ServeHTTP(dr, del)
+	if dr.Code != http.StatusSeeOther {
+		t.Fatalf("delete status %d %s", dr.Code, dr.Body.String())
+	}
+
+	items, err := server.store.Watchlist(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("watchlist still has %d items", len(items))
+	}
 }
+
 func TestMessagesPageRequiresAuthentication(t *testing.T) {
- server:=newTestServer(t,"/panel");anonymous:=httptest.NewRecorder();server.Handler().ServeHTTP(anonymous,httptest.NewRequest(http.MethodGet,"/panel/messages",nil))
- if anonymous.Code!=http.StatusSeeOther||anonymous.Header().Get("Location")!="/panel/login"{t.Fatalf("anonymous messages route %d %q",anonymous.Code,anonymous.Header().Get("Location"))}
- cookie:=loginAsAdmin(t,server);req:=httptest.NewRequest(http.MethodGet,"/panel/messages",nil);req.AddCookie(cookie);rec:=httptest.NewRecorder();server.Handler().ServeHTTP(rec,req)
- if rec.Code!=http.StatusOK||!strings.Contains(rec.Body.String(),"تاریخچه پیام‌ها"){t.Fatalf("messages page status %d",rec.Code)}
+	server := newTestServer(t, "/panel")
+	anonymous := httptest.NewRecorder()
+	server.Handler().ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, "/panel/messages", nil))
+	if anonymous.Code != http.StatusSeeOther || anonymous.Header().Get("Location") != "/panel/login" {
+		t.Fatalf("anonymous messages route %d %q", anonymous.Code, anonymous.Header().Get("Location"))
+	}
+
+	cookie := loginAsAdmin(t, server)
+	req := httptest.NewRequest(http.MethodGet, "/panel/messages", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "تاریخچه پیام‌ها") {
+		t.Fatalf("messages page status %d", rec.Code)
+	}
 }
