@@ -457,7 +457,6 @@ func (c *TSETMCClient) MessagesByInsCode(ctx context.Context, insCode string) ([
 	return messages, nil
 }
 
-
 type TSETMCInstrumentState struct {
 	ID               StringValue
 	InsCode          StringValue
