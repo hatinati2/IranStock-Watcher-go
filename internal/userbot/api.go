@@ -61,66 +61,66 @@ func NewAPI(token string, client *http.Client, baseURL string) *API {
 }
 
 type BotInfo struct {
-	ID        int64  `json:"id"`,
-	IsBot     bool   `json:"is_bot"`,
-	FirstName string `json:"first_name"`,
-	Username  string `json:"username"`,
+	ID        int64  `json:"id"`
+	IsBot     bool   `json:"is_bot"`
+	FirstName string `json:"first_name"`
+	Username  string `json:"username"`
 }
 
 type ChatMember struct {
-	Status  string `json:"status"`,
-	IsMember bool  `json:"is_member"`,
+	Status  string `json:"status"`
+	IsMember bool  `json:"is_member"`
 }
 
 type Update struct {
-	ID            int64          `json:"update_id"`,
-	Message       *MessageUpdate `json:"message"`,
-	CallbackQuery *CallbackQuery `json:"callback_query"`,
+	ID            int64          `json:"update_id"`
+	Message       *MessageUpdate `json:"message"`
+	CallbackQuery *CallbackQuery `json:"callback_query"`
 }
 
 type UserIdentity struct {
-	ID        int64  `json:"id"`,
-	Username  string `json:"username"`,
-	FirstName string `json:"first_name"`,
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	FirstName string `json:"first_name"`
 }
 
 type Chat struct {
-	ID   int64  `json:"id"`,
-	Type string `json:"type"`,
+	ID   int64  `json:"id"`
+	Type string `json:"type"`
 }
 
 type MessageUpdate struct {
-	ID   int64        `json:"message_id"`,
-	Chat Chat         `json:"chat"`,
-	From UserIdentity `json:"from"`,
-	Text string       `json:"text"`,
+	ID   int64        `json:"message_id"`
+	Chat Chat         `json:"chat"`
+	From UserIdentity `json:"from"`
+	Text string       `json:"text"`
 }
 
 type CallbackQuery struct {
-	ID      string        `json:"id"`,
-	From    UserIdentity  `json:"from"`,
-	Message MessageUpdate `json:"message"`,
-	Data    string        `json:"data"`,
+	ID      string        `json:"id"`
+	From    UserIdentity  `json:"from"`
+	Message MessageUpdate `json:"message"`
+	Data    string        `json:"data"`
 }
 
 type InlineButton struct {
-	Text         string `json:"text"`,
-	URL          string `json:"url,omitempty"`,
-	CallbackData string `json:"callback_data,omitempty"`,
+	Text         string `json:"text"`
+	URL          string `json:"url,omitempty"`
+	CallbackData string `json:"callback_data,omitempty"`
 }
 
 type ReplyMarkup struct {
-	InlineKeyboard [][]InlineButton `json:"inline_keyboard"`,
+	InlineKeyboard [][]InlineButton `json:"inline_keyboard"`
 }
 
 type apiEnvelope struct {
-	OK          bool            `json:"ok"`,
-	Result      json.RawMessage `json:"result"`,
-	ErrorCode   int             `json:"error_code"`,
-	Description string          `json:"description"`,
+	OK          bool            `json:"ok"`
+	Result      json.RawMessage `json:"result"`
+	ErrorCode   int             `json:"error_code"`
+	Description string          `json:"description"`
 	Parameters  struct {
-		RetryAfter int `json:"retry_after"`,
-	} `json:"parameters"`,
+		RetryAfter int `json:"retry_after"`
+	} `json:"parameters"`
 }
 
 func (a *API) Call(ctx context.Context, method string, payload any, destination any) error {
@@ -228,7 +228,7 @@ func (a *API) SendMessage(ctx context.Context, chatID int64, text string, markup
 		payload["reply_markup"] = markup
 	}
 	var result struct {
-		MessageID int64 `json:"message_id"`,
+		MessageID int64 `json:"message_id"`
 	}
 	err := a.Call(ctx, "sendMessage", payload, &result)
 	return result.MessageID, err
