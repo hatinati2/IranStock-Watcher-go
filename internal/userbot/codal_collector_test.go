@@ -197,7 +197,6 @@ func TestCodalCollectorPreservesMultiCycleInitialBackfillWithoutHistoricalDelive
 
 func TestCodalCollectorPersists429CooldownAndUsesPreparedFallback(t *testing.T) {
 	store, ctx := openCodalTestStore(t)
-	now := time.Now().In(time.FixedZone("Asia/Tehran", 3*3600+30*60))
 	direct := &fakeUserBotCodalSearch{errors: map[int]error{
 		1: &marketdata.HTTPError{StatusCode: 429, RetryAfter: "120"},
 	}}
