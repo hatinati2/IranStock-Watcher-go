@@ -82,7 +82,7 @@ func newRestoreScriptFixture(t *testing.T, withConfig bool) *restoreScriptFixtur
 		t.Fatalf("generated restore script has invalid Bash syntax: %v: %s", err, output)
 	}
 	return &restoreScriptFixture{
-		root:       root, scriptPath: scriptPath,
+		root: root, scriptPath: scriptPath,
 		logPath:    filepath.Join(root, "systemctl.log"),
 		markerPath: filepath.Join(root, "first-start-failed"),
 		cfg:        cfg, live: live, staged: staged,
@@ -121,8 +121,8 @@ func runRestoreScriptAsRoot(t *testing.T, f *restoreScriptFixture, binDir string
 		t.Fatal(err)
 	}
 	env := map[string]string{
-		"PATH": path,
-		"RESTORE_TEST_LOG": f.logPath,
+		"PATH":                path,
+		"RESTORE_TEST_LOG":    f.logPath,
 		"RESTORE_TEST_MARKER": f.markerPath,
 	}
 	for key, value := range extra {
