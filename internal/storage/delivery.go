@@ -154,7 +154,6 @@ func (s *Store) DeliveryCounts(ctx context.Context) (pending, sending, failed in
 	return pending, sending, failed, nil
 }
 
-
 type DeliveryFailure struct {
 	ID          int64
 	Destination string

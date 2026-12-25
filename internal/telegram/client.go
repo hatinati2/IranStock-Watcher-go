@@ -75,9 +75,9 @@ type BotInfo struct {
 }
 
 type apiResponse struct {
-	OK          bool   `json:"ok"`
-	Description string `json:"description"`
-	ErrorCode   int    `json:"error_code"`
+	OK          bool    `json:"ok"`
+	Description string  `json:"description"`
+	ErrorCode   int     `json:"error_code"`
 	Result      BotInfo `json:"result"`
 	Parameters  struct {
 		RetryAfter int `json:"retry_after"`
@@ -135,7 +135,7 @@ func (c *Client) GetMe(ctx context.Context, token string) (BotInfo, error) {
 		return BotInfo{}, &APIError{
 			Code: code, Description: description,
 			RetryAfter: telegramRetryAfter(result.Parameters.RetryAfter, resp.Header.Get("Retry-After")),
-			temporary: code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
+			temporary:  code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
 		}
 	}
 	if !result.Result.IsBot || result.Result.ID <= 0 {

@@ -17,12 +17,12 @@ import (
 const serviceName = "iranstock-watcher-go"
 
 type Server struct {
-	mux          *http.ServeMux
-	basePath     string
-	store        *storage.Store
-	authConfig   AuthConfig
-	sessions     *sessionStore
-	loginLimiter *loginLimiter
+	mux            *http.ServeMux
+	basePath       string
+	store          *storage.Store
+	authConfig     AuthConfig
+	sessions       *sessionStore
+	loginLimiter   *loginLimiter
 	tsetmc         *marketdata.TSETMCClient
 	codal          *marketdata.CodalClient
 	telegramClient *telegram.Client
@@ -46,12 +46,12 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	}
 
 	s := &Server{
-		mux:          http.NewServeMux(),
-		basePath:     basePath,
-		store:        store,
-		authConfig:   authConfig,
-		sessions:     newSessionStore([]byte(authConfig.SessionSecret), basePath),
-		loginLimiter: newLoginLimiter(),
+		mux:            http.NewServeMux(),
+		basePath:       basePath,
+		store:          store,
+		authConfig:     authConfig,
+		sessions:       newSessionStore([]byte(authConfig.SessionSecret), basePath),
+		loginLimiter:   newLoginLimiter(),
 		tsetmc:         marketdata.NewTSETMCClient(nil, ""),
 		codal:          marketdata.NewCodalClient(nil, ""),
 		telegramClient: telegram.NewClient(nil, ""),

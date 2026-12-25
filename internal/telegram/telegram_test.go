@@ -301,7 +301,6 @@ func TestWorkerMarksForbiddenDestinationAsTerminalFailure(t *testing.T) {
 	}
 }
 
-
 func TestGetMeVerifiesBotWithoutSendingMessage(t *testing.T) {
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
