@@ -70,7 +70,13 @@ if [[ "$was_active" -eq 1 ]]; then
 
     # shellcheck disable=SC1090
     source "$ENV_FILE"
-    HTTP_ADDR="${HTTP_ADDR:-127.0.0.1:8080}"
+    # Migrate only the former project default; keep an explicitly chosen address or port.
+    if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
+        sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
+    fi
+    # shellcheck disable=SC1090
+    source "$ENV_FILE"
+    HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
     HEALTH_PORT="${HTTP_ADDR##*:}"
     healthy=0
     for attempt in $(seq 1 15); do
