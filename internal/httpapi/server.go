@@ -26,6 +26,7 @@ type Server struct {
 	loginLimiter   *loginLimiter
 	tsetmc         *marketdata.TSETMCClient
 	codal          *marketdata.CodalClient
+	brsapi         *marketdata.BrsAPIClient
 	telegramClient *telegram.Client
 	backupConfig   compatbackup.Config
 }
@@ -62,6 +63,7 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 		loginLimiter:   newLoginLimiter(),
 		tsetmc:         marketdata.NewTSETMCClient(nil, ""),
 		codal:          marketdata.NewCodalClient(nil, ""),
+		brsapi:         marketdata.NewBrsAPIClient(nil, ""),
 		telegramClient: telegram.NewClient(nil, ""),
 	}
 
@@ -71,6 +73,9 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("POST "+basePath+"/logout", s.logoutPOST)
 	s.mux.HandleFunc("GET "+basePath+"/settings", s.settingsGET)
 	s.mux.HandleFunc("POST "+basePath+"/settings", s.settingsPOST)
+	s.mux.HandleFunc("GET "+basePath+"/api-providers", s.apiProvidersGET)
+	s.mux.HandleFunc("POST "+basePath+"/api-providers/save", s.apiProvidersSavePOST)
+	s.mux.HandleFunc("POST "+basePath+"/api-providers/test/brsapi", s.apiProvidersTestBrsAPIPOST)
 	s.mux.HandleFunc("GET "+basePath+"/api/jalali-calendar", s.jalaliCalendarGET)
 	s.mux.HandleFunc("GET "+basePath+"/backup", s.backupGET)
 	s.mux.HandleFunc("GET "+basePath+"/backup/export", s.backupExportGET)

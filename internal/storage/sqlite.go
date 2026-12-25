@@ -66,6 +66,10 @@ var defaultSettings = map[string]string{
 	"alerts_enabled":             "0",
 	"alerts_telegram_token":      "",
 	"alerts_telegram_chat_id":    "",
+	"codal_provider_order":       "brsapi_codal,codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global",
+	"codal_provider_enabled":     "tsetmc_prepared_symbol,tsetmc_prepared_global",
+	"brsapi_api_key":             "",
+	"brsapi_pages_per_cycle":     "10",
 }
 
 // Open creates or opens a manager database at path. It refuses to follow a

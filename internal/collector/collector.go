@@ -13,6 +13,7 @@ import (
 	"time"
 
 	managementalerts "github.com/hatinati2/IranStock-Watcher-go/internal/alerts"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/apiproviders"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/jalali"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
@@ -53,6 +54,8 @@ type CycleResult struct {
 type Collector struct {
 	store  *storage.Store
 	tsetmc *marketdata.TSETMCClient
+	codal  *marketdata.CodalClient
+	brsapi *marketdata.BrsAPIClient
 	alerts *managementalerts.Service
 	logger *slog.Logger
 	now    func() time.Time
@@ -67,6 +70,8 @@ func New(store *storage.Store, tsetmc *marketdata.TSETMCClient, logger *slog.Log
 	}
 	return &Collector{
 		store: store, tsetmc: tsetmc,
+		codal: marketdata.NewCodalClient(nil, ""),
+		brsapi: marketdata.NewBrsAPIClient(nil, ""),
 		alerts: managementalerts.New(store, nil, logger),
 		logger: logger, now: time.Now,
 	}
@@ -336,8 +341,12 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 	return fetched, inserted, nil
 }
 
-func (c *Collector) collectCodal(ctx context.Context, settings map[string]string, allowDelivery, allowBackfill bool) (fetched, inserted int, err error) {
-	startDate, err := c.configuredStartDate(settings)
+func (c *Collector) collectCodal(
+	ctx context.Context,
+	settings map[string]string,
+	allowDelivery, allowBackfill bool,
+) (fetched, inserted int, err error) {
+	providerSettings, err := apiproviders.FromValues(settings)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -345,10 +354,74 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 	if err != nil {
 		return 0, 0, fmt.Errorf("read watchlist for Codal: %w", err)
 	}
-	var destinations []string
-	if allowDelivery {
-		destinations = telegramDestinations(settings, "codal")
+	if len(items) == 0 {
+		return 0, 0, nil
 	}
+
+	type attempt struct {
+		Provider string
+		Result   string
+	}
+	attempts := make([]attempt, 0, len(providerSettings.Enabled))
+	var providerErrors []error
+	for _, providerID := range providerSettings.OrderedEnabled() {
+		var got, saved int
+		var providerErr error
+		switch providerID {
+		case apiproviders.BrsAPICodal:
+			got, saved, providerErr = c.collectBrsAPICodal(
+				ctx, settings, providerSettings, items, allowDelivery, allowBackfill,
+			)
+		case apiproviders.CodalSearch:
+			got, saved, providerErr = c.collectCodalSearch(
+				ctx, settings, items, allowDelivery, allowBackfill,
+			)
+		case apiproviders.TSETMCPreparedSymbol:
+			got, saved, providerErr = c.collectCodalPreparedSymbol(
+				ctx, settings, items, allowDelivery, allowBackfill,
+			)
+		case apiproviders.TSETMCPreparedGlobal:
+			got, saved, providerErr = c.collectCodalPreparedGlobal(
+				ctx, settings, items, allowDelivery, allowBackfill,
+			)
+		default:
+			providerErr = fmt.Errorf("unknown Codal provider %q", providerID)
+		}
+
+		if providerErr == nil {
+			attempts = append(attempts, attempt{Provider: providerID, Result: "ok"})
+			if err := c.store.SetState(ctx, "collector.codal.last_provider", providerID); err != nil {
+				return got, saved, fmt.Errorf("persist selected Codal provider: %w", err)
+			}
+			if err := c.store.SetState(ctx, "collector.codal.provider_attempts", attempts); err != nil {
+				return got, saved, fmt.Errorf("persist Codal provider attempts: %w", err)
+			}
+			return got, saved, nil
+		}
+
+		attempts = append(attempts, attempt{Provider: providerID, Result: "error"})
+		providerErrors = append(providerErrors, fmt.Errorf("%s: %w", providerID, providerErr))
+		if err := c.store.SetState(ctx, "collector.codal.provider_attempts", attempts); err != nil {
+			providerErrors = append(providerErrors, fmt.Errorf("persist Codal provider attempts: %w", err))
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return 0, 0, fmt.Errorf("تمام منابع دریافت اطلاعیه‌های کدال ناموفق بودند: %w", errors.Join(providerErrors...))
+}
+
+func (c *Collector) collectCodalPreparedSymbol(
+	ctx context.Context,
+	settings map[string]string,
+	items []storage.WatchItem,
+	allowDelivery, allowBackfill bool,
+) (fetched, inserted int, err error) {
+	startDate, err := c.configuredStartDate(settings)
+	if err != nil {
+		return 0, 0, err
+	}
+	destinations := codalDestinations(settings, allowDelivery)
 	var cycleErrors []error
 	for i, watchItem := range items {
 		if ctx.Err() != nil {
@@ -366,30 +439,17 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 		}
 		fetched += len(filings)
 		for _, filing := range filings {
-			title := strings.TrimSpace(filing.Title)
-			if title == "" {
+			message, ok := preparedCodalMessage(filing, watchItem, startDate)
+			if !ok {
 				continue
 			}
-			externalID := codalExternalID(filing, watchItem)
-			symbol := strings.TrimSpace(filing.Symbol)
-			if symbol == "" {
-				symbol = watchItem.Symbol
-			}
-			body := codalBody(filing)
-			publishedAt := strings.TrimSpace(filing.PublishDateTimeGregorian)
-			if publishedAt == "" {
-				publishedAt = string(filing.PublishDateTimeDEven)
-			}
-			published, validDate := jalali.ParsePublishedDate(publishedAt)
-			if !validDate || published.Before(startDate) {
-				continue
-			}
-			wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
-				Source: "codal", ExternalID: externalID, Symbol: symbol, Title: title,
-				Body: body, PublishedAt: publishedAt,
-			}, destinations, allowDelivery, allowBackfill)
+			wasInserted, enqueueErr := c.saveMessage(
+				ctx, message, destinations, allowDelivery, allowBackfill,
+			)
 			if enqueueErr != nil {
-				cycleErrors = append(cycleErrors, fmt.Errorf("persist Codal filing %s: %w", externalID, enqueueErr))
+				cycleErrors = append(cycleErrors, fmt.Errorf(
+					"persist Codal filing %s: %w", message.ExternalID, enqueueErr,
+				))
 				continue
 			}
 			if wasInserted {
@@ -403,6 +463,287 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 		}
 	}
 	return fetched, inserted, errors.Join(cycleErrors...)
+}
+
+func (c *Collector) collectCodalPreparedGlobal(
+	ctx context.Context,
+	settings map[string]string,
+	items []storage.WatchItem,
+	allowDelivery, allowBackfill bool,
+) (fetched, inserted int, err error) {
+	startDate, err := c.configuredStartDate(settings)
+	if err != nil {
+		return 0, 0, err
+	}
+	filings, err := c.tsetmc.CodalPreparedGlobal(ctx, 100)
+	if err != nil {
+		return 0, 0, err
+	}
+	fetched = len(filings)
+	symbols := make(map[string]storage.WatchItem, len(items))
+	for _, item := range items {
+		symbols[marketdata.NormalizePersian(item.Symbol)] = item
+	}
+	destinations := codalDestinations(settings, allowDelivery)
+	for _, filing := range filings {
+		instrument, exists := symbols[marketdata.NormalizePersian(filing.Symbol)]
+		if !exists {
+			continue
+		}
+		message, ok := preparedCodalMessage(filing, instrument, startDate)
+		if !ok {
+			continue
+		}
+		wasInserted, enqueueErr := c.saveMessage(
+			ctx, message, destinations, allowDelivery, allowBackfill,
+		)
+		if enqueueErr != nil {
+			return fetched, inserted, fmt.Errorf("persist global Codal filing %s: %w", message.ExternalID, enqueueErr)
+		}
+		if wasInserted {
+			inserted++
+		}
+	}
+	return fetched, inserted, nil
+}
+
+func (c *Collector) collectCodalSearch(
+	ctx context.Context,
+	settings map[string]string,
+	items []storage.WatchItem,
+	allowDelivery, allowBackfill bool,
+) (fetched, inserted int, err error) {
+	startDate, err := c.configuredStartDate(settings)
+	if err != nil {
+		return 0, 0, err
+	}
+	destinations := codalDestinations(settings, allowDelivery)
+	var cycleErrors []error
+	for i, watchItem := range items {
+		if ctx.Err() != nil {
+			return fetched, inserted, errors.Join(append(cycleErrors, ctx.Err())...)
+		}
+		result, fetchErr := c.codal.SearchFilings(ctx, watchItem.Symbol, 1)
+		if fetchErr != nil {
+			cycleErrors = append(cycleErrors, fmt.Errorf("%s: %w", watchItem.Symbol, fetchErr))
+			var upstream *marketdata.HTTPError
+			if errors.Is(fetchErr, marketdata.ErrRateLimited) ||
+				(errors.As(fetchErr, &upstream) && upstream.StatusCode == http.StatusForbidden) {
+				break
+			}
+			continue
+		}
+		fetched += len(result.Letters)
+		for _, filing := range result.Letters {
+			title := strings.TrimSpace(filing.Title)
+			if title == "" {
+				continue
+			}
+			publishedAt := strings.TrimSpace(filing.PublishDate)
+			published, validDate := jalali.ParsePublishedDate(publishedAt)
+			if !validDate || published.Before(startDate) {
+				continue
+			}
+			externalID := strings.TrimSpace(string(filing.TracingNo))
+			if externalID == "" || externalID == "0" {
+				externalID = stableID(watchItem.InstrumentCode, filing.Symbol, title, publishedAt)
+			} else {
+				externalID = watchItem.InstrumentCode + ":" + externalID
+			}
+			symbol := strings.TrimSpace(filing.Symbol)
+			if symbol == "" {
+				symbol = watchItem.Symbol
+			}
+			body := strings.TrimSpace(filing.CompanyName)
+			if filing.LetterCode != "" {
+				if body != "" {
+					body += " | "
+				}
+				body += strings.TrimSpace(filing.LetterCode)
+			}
+			wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
+				Source: "codal", ExternalID: externalID, Symbol: symbol,
+				Title: title, Body: body, PublishedAt: publishedAt,
+				URL: strings.TrimSpace(filing.URL),
+			}, destinations, allowDelivery, allowBackfill)
+			if enqueueErr != nil {
+				cycleErrors = append(cycleErrors, fmt.Errorf("persist Codal search result %s: %w", externalID, enqueueErr))
+				continue
+			}
+			if wasInserted {
+				inserted++
+			}
+		}
+		if i < len(items)-1 {
+			if err := sleepContext(ctx, 150*time.Millisecond); err != nil {
+				return fetched, inserted, errors.Join(append(cycleErrors, err)...)
+			}
+		}
+	}
+	return fetched, inserted, errors.Join(cycleErrors...)
+}
+
+func (c *Collector) collectBrsAPICodal(
+	ctx context.Context,
+	settings map[string]string,
+	providerSettings apiproviders.Settings,
+	items []storage.WatchItem,
+	allowDelivery, allowBackfill bool,
+) (fetched, inserted int, err error) {
+	if providerSettings.BrsAPIKey == "" {
+		return 0, 0, errors.New("کلید BrsApi در تنظیمات مدیریت APIها ثبت نشده است.")
+	}
+	startDate, err := c.configuredStartDate(settings)
+	if err != nil {
+		return 0, 0, err
+	}
+	watchSymbols := make(map[string]storage.WatchItem, len(items))
+	for _, item := range items {
+		watchSymbols[marketdata.NormalizePersian(item.Symbol)] = item
+	}
+	jalaliStart := jalali.FromGregorian(startDate).ASCII()
+	jalaliEnd := jalali.FromGregorian(c.now()).ASCII()
+	dateStart := strings.ReplaceAll(jalaliStart, "/", "-")
+	dateEnd := strings.ReplaceAll(jalaliEnd, "/", "-")
+	first, err := c.brsapi.FetchCodalPage(ctx, providerSettings.BrsAPIKey, 1, dateStart, dateEnd)
+	if err != nil {
+		return 0, 0, err
+	}
+	destinations := codalDestinations(settings, allowDelivery)
+	process := func(page marketdata.BrsAPIPage) error {
+		fetched += len(page.Data)
+		for _, report := range page.Data {
+			if strings.TrimSpace(report.TracingNo) == "" || strings.TrimSpace(report.Title) == "" {
+				continue
+			}
+			instrument, ok := watchSymbols[marketdata.NormalizePersian(report.Symbol)]
+			if !ok {
+				continue
+			}
+			publishedAt := strings.TrimSpace(report.PublishDate)
+			if report.PublishTime != "" {
+				publishedAt += " " + strings.TrimSpace(report.PublishTime)
+			}
+			published, validDate := jalali.ParsePublishedDate(publishedAt)
+			if !validDate || published.Before(startDate) {
+				continue
+			}
+			externalID := instrument.InstrumentCode + ":" + strings.TrimSpace(report.TracingNo)
+			message := storage.Message{
+				Source: "codal", ExternalID: externalID, Symbol: instrument.Symbol,
+				Title: strings.TrimSpace(report.Title), Body: strings.TrimSpace(report.CompanyName),
+				PublishedAt: publishedAt, URL: strings.TrimSpace(report.URL),
+			}
+			wasInserted, enqueueErr := c.saveMessage(
+				ctx, message, destinations, allowDelivery, allowBackfill,
+			)
+			if enqueueErr != nil {
+				return fmt.Errorf("persist BrsApi Codal filing %s: %w", externalID, enqueueErr)
+			}
+			if wasInserted {
+				inserted++
+			}
+		}
+		return nil
+	}
+	if err := process(first); err != nil {
+		return fetched, inserted, err
+	}
+	totalPages := first.CountPages
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	budget := providerSettings.PagesPerCycle
+	if budget < 2 {
+		budget = 2
+	}
+	if budget > 100 {
+		budget = 100
+	}
+	nextPage, err := c.nextBrsAPIBackfillPage(ctx)
+	if err != nil {
+		return fetched, inserted, err
+	}
+	page := nextPage
+	for requests := 1; requests < budget && page <= totalPages; requests++ {
+		if ctx.Err() != nil {
+			return fetched, inserted, ctx.Err()
+		}
+		payload, fetchErr := c.brsapi.FetchCodalPage(ctx, providerSettings.BrsAPIKey, page, dateStart, dateEnd)
+		if fetchErr != nil {
+			return fetched, inserted, fetchErr
+		}
+		if err := process(payload); err != nil {
+			return fetched, inserted, err
+		}
+		if len(payload.Data) < 20 {
+			page = totalPages + 1
+			break
+		}
+		page++
+	}
+	if page > totalPages {
+		page = 2
+	}
+	if page < 2 {
+		page = 2
+	}
+	if err := c.store.SetState(ctx, "collector.codal.brsapi.next_page", page); err != nil {
+		return fetched, inserted, fmt.Errorf("persist BrsApi pagination cursor: %w", err)
+	}
+	return fetched, inserted, nil
+}
+
+func (c *Collector) nextBrsAPIBackfillPage(ctx context.Context) (int, error) {
+	var next int
+	found, err := c.store.GetState(ctx, "collector.codal.brsapi.next_page", &next)
+	if err != nil {
+		return 0, err
+	}
+	if !found || next < 2 {
+		return 2, nil
+	}
+	return next, nil
+}
+
+func preparedCodalMessage(
+	filing marketdata.CodalPreparedItem,
+	watchItem storage.WatchItem,
+	startDate time.Time,
+) (storage.Message, bool) {
+	title := strings.TrimSpace(filing.Title)
+	if title == "" {
+		return storage.Message{}, false
+	}
+	publishedAt := strings.TrimSpace(filing.PublishDateTimeGregorian)
+	if publishedAt == "" {
+		publishedAt = string(filing.PublishDateTimeDEven)
+	}
+	published, validDate := jalali.ParsePublishedDate(publishedAt)
+	if !validDate || published.Before(startDate) {
+		return storage.Message{}, false
+	}
+	return storage.Message{
+		Source: "codal", ExternalID: codalExternalID(filing, watchItem),
+		Symbol: firstNonEmpty(strings.TrimSpace(filing.Symbol), watchItem.Symbol),
+		Title: title, Body: codalBody(filing), PublishedAt: publishedAt,
+	}, true
+}
+
+func codalDestinations(settings map[string]string, allowDelivery bool) []string {
+	if !allowDelivery {
+		return nil
+	}
+	return telegramDestinations(settings, "codal")
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func (c *Collector) saveMessage(
