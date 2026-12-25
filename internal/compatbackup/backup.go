@@ -439,7 +439,8 @@ func writeExclusive(path string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("write staged restore file: %w", err)
 	}
 	if err := file.Sync(); err != nil {
-		_ = file.Close(); _ = os.Remove(path)
+		_ = file.Close()
+		_ = os.Remove(path)
 		return fmt.Errorf("sync staged restore file: %w", err)
 	}
 	if err := file.Close(); err != nil {
