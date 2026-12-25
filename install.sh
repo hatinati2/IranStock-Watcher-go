@@ -12,8 +12,8 @@ ENV_FILE="/etc/default/${SERVICE_NAME}"
 SERVICE_USER="iranstock-go"
 SERVICE_GROUP="iranstock-go"
 
-log() { printf '[iranstock-go] %s\\n' "$*"; }
-die() { printf '[iranstock-go] ERROR: %s\\n' "$*" >&2; exit 1; }
+log() { printf '[iranstock-go] %s\n' "$*"; }
+die() { printf '[iranstock-go] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run this installer as root."
 [[ -r /etc/os-release ]] || die "This installer supports Ubuntu/Debian servers."
