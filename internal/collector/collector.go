@@ -17,12 +17,12 @@ import (
 )
 
 const (
-	StatusStateKey       = "collector.status"
-	supervisorFlow       = "0"
-	supervisorMessageTop = 200
-	codalItemsPerSymbol  = 10
-	minTSETMCInterval    = 15 * time.Second
-	minCodalInterval     = 60 * time.Second
+	StatusStateKey        = "collector.status"
+	supervisorFlow        = "0"
+	supervisorMessageTop  = 200
+	codalItemsPerSymbol   = 10
+	minTSETMCInterval     = 15 * time.Second
+	minCodalInterval      = 60 * time.Second
 	defaultTSETMCInterval = 45 * time.Second
 	defaultCodalInterval  = 120 * time.Second
 )

@@ -100,13 +100,13 @@ type loginPageData struct {
 }
 
 type dashboardPageData struct {
-	Username       string
-	PendingCount   int
-	StorageStatus  string
-	TSETMCStatus   string
-	CodalStatus    string
-	CSRFToken      string
-	BasePath       string
+	Username      string
+	PendingCount  int
+	StorageStatus string
+	TSETMCStatus  string
+	CodalStatus   string
+	CSRFToken     string
+	BasePath      string
 }
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>

@@ -140,14 +140,14 @@ func (c *TSETMCClient) SearchInstruments(ctx context.Context, query string) ([]I
 }
 
 type SupervisorMessage struct {
-	ID      StringValue `json:"tseMsgIdn"`
-	Date    StringValue `json:"dEven"`
-	Time    StringValue `json:"hEven"`
-	Title   string      `json:"tseTitle"`
-	Body    string      `json:"tseDesc"`
-	Flow    StringValue `json:"flow"`
-	Symbol  string      `json:"lVal18AFC"`
-	Name    string      `json:"lVal30"`
+	ID     StringValue `json:"tseMsgIdn"`
+	Date   StringValue `json:"dEven"`
+	Time   StringValue `json:"hEven"`
+	Title  string      `json:"tseTitle"`
+	Body   string      `json:"tseDesc"`
+	Flow   StringValue `json:"flow"`
+	Symbol string      `json:"lVal18AFC"`
+	Name   string      `json:"lVal30"`
 }
 
 type tsetmcMessagesResponse struct {
