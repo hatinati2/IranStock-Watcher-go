@@ -71,6 +71,10 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 
 	instruments, err := c.store.SubscribedSymbols(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			summary.Duration = time.Since(started)
+			return summary
+		}
 		summary.Errors = 1
 		summary.Duration = time.Since(started)
 		c.logger.Error("user-bot TSETMC state subscriptions could not be loaded", "error", err)
@@ -96,6 +100,10 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 
 	rows, rawRowsSeen, err := c.source.InstrumentStateTop(ctx, tsetmcStateTopLimit)
 	if err != nil {
+		if ctx.Err() != nil {
+			summary.Duration = time.Since(started)
+			return summary
+		}
 		summary.Errors = 1
 		summary.Duration = time.Since(started)
 		c.logger.Warn("user-bot TSETMC state feed poll failed",
@@ -141,6 +149,10 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 			previousIDs[id] = struct{}{}
 		}
 	}
+	if stateErr != nil && ctx.Err() != nil {
+		summary.Duration = time.Since(started)
+		return summary
+	}
 	if stateErr != nil {
 		c.logger.Warn("user-bot TSETMC state cursor could not be read; establishing baseline",
 			"error_type", fmt.Sprintf("%T", stateErr))
@@ -148,6 +160,10 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 	}
 	if !validPrevious {
 		if err := c.store.SetGlobalState(ctx, tsetmcStateCursorKey, currentIDs); err != nil {
+			if ctx.Err() != nil {
+				summary.Duration = time.Since(started)
+				return summary
+			}
 			summary.Errors = 1
 			summary.Duration = time.Since(started)
 			c.logger.Error("user-bot TSETMC state baseline could not be saved", "error", err)
@@ -227,6 +243,10 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 	}
 	existing, err := c.store.ExistingMarketMessageIDs(ctx, "tsetmc", externalIDs)
 	if err != nil {
+		if ctx.Err() != nil {
+			summary.Duration = time.Since(started)
+			return summary
+		}
 		summary.Errors = 1
 		summary.Duration = time.Since(started)
 		c.logger.Error("user-bot TSETMC state deduplication failed", "error", err)
@@ -250,6 +270,10 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 			PublishedEpoch: &epoch,
 		})
 		if err != nil {
+			if ctx.Err() != nil {
+				summary.Duration = time.Since(started)
+				return summary
+			}
 			summary.Errors = 1
 			summary.Duration = time.Since(started)
 			c.logger.Error("user-bot TSETMC state message enqueue failed",
@@ -266,6 +290,10 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 	// the IDs present now; the durable unique message key protects old rows
 	// that may later reappear in the upstream top-N window.
 	if err := c.store.SetGlobalState(ctx, tsetmcStateCursorKey, currentIDs); err != nil {
+		if ctx.Err() != nil {
+			summary.Duration = time.Since(started)
+			return summary
+		}
 		summary.Errors = 1
 		summary.Duration = time.Since(started)
 		c.logger.Error("user-bot TSETMC state cursor could not be saved", "error", err)

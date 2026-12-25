@@ -160,7 +160,10 @@ func TestTSETMCStateCollectorBaselinesThenQueuesOnlyNewSubscribedStateChanges(t 
 	if !ok || secondMessage.body != "وضعیت نماد به «مجاز» تغییر کرد." {
 		t.Fatalf("state notification 5 did not use cEtaval fallback: %#v", secondMessage)
 	}
-	for _, absent := range []string{"state-change:3", "state-change:4", "state-change:6", "state-change:00bad"} {
+	if _, ok := got["state-change:6"]; !ok {
+		t.Fatal("previously stored state message disappeared")
+	}
+	for _, absent := range []string{"state-change:3", "state-change:4", "state-change:00bad"} {
 		if _, ok := got[absent]; ok {
 			t.Fatalf("unexpected state notification %s was stored", absent)
 		}
@@ -175,6 +178,14 @@ func TestTSETMCStateCollectorBaselinesThenQueuesOnlyNewSubscribedStateChanges(t 
 	}
 	if deliveries != 2 {
 		t.Fatalf("personal state deliveries = %d, want 2", deliveries)
+	}
+	var existingDeliveries int
+	if err := store.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM user_bot_deliveries d JOIN user_bot_messages m ON m.id=d.message_id WHERE m.external_id='state-change:6'").Scan(&existingDeliveries); err != nil {
+		t.Fatal(err)
+	}
+	if existingDeliveries != 0 {
+		t.Fatalf("deduplicated state row generated %d new deliveries", existingDeliveries)
 	}
 
 	third := collector.Poll(ctx)
