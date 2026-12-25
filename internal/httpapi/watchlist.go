@@ -68,9 +68,9 @@ func (s *Server) watchlistAddPOST(w http.ResponseWriter, r *http.Request) {
 	}
 	item := storage.WatchItem{
 		InstrumentCode: strings.TrimSpace(r.FormValue("ins_code")),
-		Symbol: strings.TrimSpace(r.FormValue("symbol")),
-		Name: strings.TrimSpace(r.FormValue("name")),
-		Flow: strings.TrimSpace(r.FormValue("flow")),
+		Symbol:         strings.TrimSpace(r.FormValue("symbol")),
+		Name:           strings.TrimSpace(r.FormValue("name")),
+		Flow:           strings.TrimSpace(r.FormValue("flow")),
 	}
 	if !instrumentCodePattern.MatchString(item.InstrumentCode) || item.Symbol == "" ||
 		len([]rune(item.Symbol)) > 40 || len([]rune(item.Name)) > 160 || len(item.Flow) > 80 {

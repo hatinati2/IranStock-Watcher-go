@@ -83,18 +83,18 @@ func (s *Server) settingsPOST(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	values := map[string]string{
-		"start_date": startDate,
-		"poll_interval": strconv.Itoa(poll),
-		"codal_interval": strconv.Itoa(codal),
-		"codal_enabled": checkboxValue(r, "codal_enabled"),
-		"send_history": checkboxValue(r, "send_history"),
-		"include_keywords": include,
-		"exclude_keywords": exclude,
-		"telegram_chat_id": strings.TrimSpace(r.FormValue("telegram_chat_id")),
-		"telegram_channel_id": strings.TrimSpace(r.FormValue("telegram_channel_id")),
+		"start_date":                 startDate,
+		"poll_interval":              strconv.Itoa(poll),
+		"codal_interval":             strconv.Itoa(codal),
+		"codal_enabled":              checkboxValue(r, "codal_enabled"),
+		"send_history":               checkboxValue(r, "send_history"),
+		"include_keywords":           include,
+		"exclude_keywords":           exclude,
+		"telegram_chat_id":           strings.TrimSpace(r.FormValue("telegram_chat_id")),
+		"telegram_channel_id":        strings.TrimSpace(r.FormValue("telegram_channel_id")),
 		"telegram_tsetmc_channel_id": strings.TrimSpace(r.FormValue("telegram_tsetmc_channel_id")),
-		"telegram_codal_channel_id": strings.TrimSpace(r.FormValue("telegram_codal_channel_id")),
-		"telegram_api_id": strings.TrimSpace(r.FormValue("telegram_api_id")),
+		"telegram_codal_channel_id":  strings.TrimSpace(r.FormValue("telegram_codal_channel_id")),
+		"telegram_api_id":            strings.TrimSpace(r.FormValue("telegram_api_id")),
 	}
 	currentValues, err := s.store.Settings(r.Context())
 	if err != nil {
@@ -149,18 +149,18 @@ func (s *Server) renderSettingsError(w http.ResponseWriter, r *http.Request, cur
 		return
 	}
 	formValues := map[string]string{
-		"start_date": r.FormValue("start_date"),
-		"poll_interval": r.FormValue("poll_interval"),
-		"codal_interval": r.FormValue("codal_interval"),
-		"codal_enabled": checkboxValue(r, "codal_enabled"),
-		"send_history": checkboxValue(r, "send_history"),
-		"include_keywords": r.FormValue("include_keywords"),
-		"exclude_keywords": r.FormValue("exclude_keywords"),
-		"telegram_chat_id": r.FormValue("telegram_chat_id"),
-		"telegram_channel_id": r.FormValue("telegram_channel_id"),
+		"start_date":                 r.FormValue("start_date"),
+		"poll_interval":              r.FormValue("poll_interval"),
+		"codal_interval":             r.FormValue("codal_interval"),
+		"codal_enabled":              checkboxValue(r, "codal_enabled"),
+		"send_history":               checkboxValue(r, "send_history"),
+		"include_keywords":           r.FormValue("include_keywords"),
+		"exclude_keywords":           r.FormValue("exclude_keywords"),
+		"telegram_chat_id":           r.FormValue("telegram_chat_id"),
+		"telegram_channel_id":        r.FormValue("telegram_channel_id"),
 		"telegram_tsetmc_channel_id": r.FormValue("telegram_tsetmc_channel_id"),
-		"telegram_codal_channel_id": r.FormValue("telegram_codal_channel_id"),
-		"telegram_api_id": r.FormValue("telegram_api_id"),
+		"telegram_codal_channel_id":  r.FormValue("telegram_codal_channel_id"),
+		"telegram_api_id":            r.FormValue("telegram_api_id"),
 	}
 	for key, value := range formValues {
 		values[key] = value
@@ -172,9 +172,9 @@ func (s *Server) renderSettings(w http.ResponseWriter, username, csrf string, va
 	data := settingsPageData{
 		Username: username, BasePath: s.basePath, CSRFToken: csrf,
 		Values: map[string]string{}, Error: message, Saved: saved,
-		TokenConfigured: values["telegram_token"] != "",
-		APIHashConfigured: values["telegram_api_hash"] != "",
-		ProxyConfigured: values["telegram_proxy"] != "",
+		TokenConfigured:     values["telegram_token"] != "",
+		APIHashConfigured:   values["telegram_api_hash"] != "",
+		ProxyConfigured:     values["telegram_proxy"] != "",
 		ProxyPoolConfigured: values["telegram_proxy_pool"] != "",
 	}
 	for key, value := range values {

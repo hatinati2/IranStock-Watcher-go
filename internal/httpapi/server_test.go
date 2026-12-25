@@ -306,9 +306,9 @@ func TestAdminSettingsSaveAndSecretPreservation(t *testing.T) {
 	server := newTestServer(t, "/panel")
 	ctx := context.Background()
 	secrets := map[string]string{
-		"telegram_token":     "123456:secret-token",
-		"telegram_api_hash":  "secret-api-hash",
-		"telegram_proxy":     "socks5://user:pass@example.invalid:1080",
+		"telegram_token":      "123456:secret-token",
+		"telegram_api_hash":   "secret-api-hash",
+		"telegram_proxy":      "socks5://user:pass@example.invalid:1080",
 		"telegram_proxy_pool": "proxy-one-secret",
 	}
 	if err := server.store.SaveSettings(ctx, secrets); err != nil {
@@ -390,8 +390,8 @@ func TestAdminSettingsCanClearSecretsAndRejectInvalidIntervals(t *testing.T) {
 	csrf := csrfFromHTML(t, gr.Body.String())
 
 	invalid := url.Values{
-		"csrf":          {csrf},
-		"poll_interval": {"1"},
+		"csrf":           {csrf},
+		"poll_interval":  {"1"},
 		"codal_interval": {"120"},
 	}
 	bad := httptest.NewRequest(http.MethodPost, "/panel/settings", strings.NewReader(invalid.Encode()))
@@ -404,9 +404,9 @@ func TestAdminSettingsCanClearSecretsAndRejectInvalidIntervals(t *testing.T) {
 	}
 
 	clear := url.Values{
-		"csrf":                {csrf},
-		"poll_interval":       {"45"},
-		"codal_interval":      {"120"},
+		"csrf":                 {csrf},
+		"poll_interval":        {"45"},
+		"codal_interval":       {"120"},
 		"clear_telegram_token": {"1"},
 	}
 	req := httptest.NewRequest(http.MethodPost, "/panel/settings", strings.NewReader(clear.Encode()))
