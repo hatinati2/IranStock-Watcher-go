@@ -350,7 +350,6 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 	return fetched, inserted, errors.Join(cycleErrors...)
 }
 
-
 func (c *Collector) saveMessage(
 	ctx context.Context,
 	message storage.Message,
