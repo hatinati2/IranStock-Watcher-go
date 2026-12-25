@@ -18,20 +18,20 @@ var (
 )
 
 type alertsPageData struct {
-	BasePath       string
-	CSRFToken      string
-	Enabled        bool
+	BasePath        string
+	CSRFToken       string
+	Enabled         bool
 	TokenConfigured bool
-	ChatID         string
-	Pending        int
-	Sending        int
-	Failed         int
-	Sent           int
-	Latest         *storage.Alert
-	Items          []storage.Alert
-	LastSentAt     string
-	Error          string
-	Notice         string
+	ChatID          string
+	Pending         int
+	Sending         int
+	Failed          int
+	Sent            int
+	Latest          *storage.Alert
+	Items           []storage.Alert
+	LastSentAt      string
+	Error           string
+	Notice          string
 }
 
 var alertsPage = template.Must(template.New("alerts").Parse(`<!doctype html>
@@ -177,10 +177,10 @@ func (s *Server) alertsPageData(ctx context.Context, csrf string) (alertsPageDat
 	}
 	return alertsPageData{
 		BasePath: s.basePath, CSRFToken: csrf,
-		Enabled: settings["alerts_enabled"] == "1",
+		Enabled:         settings["alerts_enabled"] == "1",
 		TokenConfigured: strings.TrimSpace(settings["alerts_telegram_token"]) != "",
-		ChatID: settings["alerts_telegram_chat_id"],
-		Pending: counts.Pending, Sending: counts.Sending, Failed: counts.Failed, Sent: counts.Sent,
+		ChatID:          settings["alerts_telegram_chat_id"],
+		Pending:         counts.Pending, Sending: counts.Sending, Failed: counts.Failed, Sent: counts.Sent,
 		Latest: counts.Latest, Items: items, LastSentAt: lastSent,
 	}, nil
 }

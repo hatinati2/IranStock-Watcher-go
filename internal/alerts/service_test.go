@@ -21,8 +21,8 @@ func TestReportAppliesCooldownAndQueuesRecovery(t *testing.T) {
 	ctx := context.Background()
 	store := openAlertStore(t)
 	if err := store.SaveSettings(ctx, map[string]string{
-		"alerts_enabled": "1",
-		"alerts_telegram_token": testAlertBotToken,
+		"alerts_enabled":          "1",
+		"alerts_telegram_token":   testAlertBotToken,
 		"alerts_telegram_chat_id": "-1001234567890",
 	}); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestAlertWorkerDispatchesOutboxMessage(t *testing.T) {
 		}
 		var payload struct {
 			ChatID string `json:"chat_id"`
-			Text string `json:"text"`
+			Text   string `json:"text"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)

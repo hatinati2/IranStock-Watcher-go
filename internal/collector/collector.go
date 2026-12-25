@@ -262,7 +262,6 @@ func retryAfter(err error) time.Duration {
 	return 0
 }
 
-
 func (c *Collector) recordProviderAlert(ctx context.Context, key, title string, collectErr error) {
 	if collectErr != nil {
 		if err := c.alerts.Report(ctx, key, title, collectErr.Error(), "ERROR"); err != nil {

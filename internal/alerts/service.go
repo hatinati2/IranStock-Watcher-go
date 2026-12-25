@@ -33,13 +33,13 @@ var (
 )
 
 type eventState struct {
-	Active             bool      `json:"active"`
-	FirstSeenAt        time.Time `json:"first_seen_at"`
-	LastSeenAt         time.Time `json:"last_seen_at"`
-	LastNotifiedAt     time.Time `json:"last_notified_at"`
-	Count              int       `json:"count"`
-	Title              string    `json:"title"`
-	Detail             string    `json:"detail"`
+	Active         bool      `json:"active"`
+	FirstSeenAt    time.Time `json:"first_seen_at"`
+	LastSeenAt     time.Time `json:"last_seen_at"`
+	LastNotifiedAt time.Time `json:"last_notified_at"`
+	Count          int       `json:"count"`
+	Title          string    `json:"title"`
+	Detail         string    `json:"detail"`
 }
 
 type Service struct {

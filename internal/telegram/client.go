@@ -212,7 +212,7 @@ func (c *Client) SendTextMessage(ctx context.Context, token, destination, text s
 		return &APIError{
 			Code: code, Description: description,
 			RetryAfter: telegramRetryAfter(result.Parameters.RetryAfter, resp.Header.Get("Retry-After")),
-			temporary: code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
+			temporary:  code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
 		}
 	}
 	return nil

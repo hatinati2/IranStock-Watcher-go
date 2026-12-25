@@ -23,8 +23,8 @@ func TestAlertsPageRequiresAuthenticationAndHidesToken(t *testing.T) {
 		t.Fatalf("anonymous alerts page = %d %q", anonymous.Code, anonymous.Header().Get("Location"))
 	}
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"alerts_enabled": "1",
-		"alerts_telegram_token": adminAlertTestToken,
+		"alerts_enabled":          "1",
+		"alerts_telegram_token":   adminAlertTestToken,
 		"alerts_telegram_chat_id": "@ops_alerts",
 	}); err != nil {
 		t.Fatal(err)
@@ -57,10 +57,10 @@ func TestAlertsSettingsSaveSeparateBotConfiguration(t *testing.T) {
 	server.Handler().ServeHTTP(gr, get)
 
 	form := url.Values{
-		"csrf": {csrfFromHTML(t, gr.Body.String())},
-		"alerts_telegram_token": {adminAlertTestToken},
+		"csrf":                    {csrfFromHTML(t, gr.Body.String())},
+		"alerts_telegram_token":   {adminAlertTestToken},
 		"alerts_telegram_chat_id": {"-1001234567890"},
-		"alerts_enabled": {"1"},
+		"alerts_enabled":          {"1"},
 	}
 	post := httptest.NewRequest(http.MethodPost, "/panel/alerts/save", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -96,7 +96,7 @@ func TestAlertsSettingsRejectReusingMarketBotToken(t *testing.T) {
 	server.Handler().ServeHTTP(gr, get)
 	form := url.Values{
 		"csrf": {csrfFromHTML(t, gr.Body.String())},
-		"alerts_telegram_token": {sharedToken},
+		"alerts_telegram_token":   {sharedToken},
 		"alerts_telegram_chat_id": {"@ops_alerts"},
 		"alerts_enabled": {"1"},
 	}
@@ -119,7 +119,7 @@ func TestAlertsTestPOSTSendsRealTestMessageOnlyOnExplicitRequest(t *testing.T) {
 		}
 		var payload struct {
 			ChatID string `json:"chat_id"`
-			Text string `json:"text"`
+			Text   string `json:"text"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
@@ -134,7 +134,7 @@ func TestAlertsTestPOSTSendsRealTestMessageOnlyOnExplicitRequest(t *testing.T) {
 	server := newTestServer(t, "/panel")
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"alerts_telegram_token": adminAlertTestToken,
+		"alerts_telegram_token":   adminAlertTestToken,
 		"alerts_telegram_chat_id": "@ops_alerts",
 	}); err != nil {
 		t.Fatal(err)

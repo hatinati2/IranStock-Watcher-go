@@ -239,7 +239,6 @@ func TestSendHistorySuppressesInitialQueueButNotNewMessages(t *testing.T) {
 	}
 }
 
-
 func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
