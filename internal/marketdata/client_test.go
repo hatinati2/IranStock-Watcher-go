@@ -401,3 +401,59 @@ func TestUserBotMessageFallbackIDNormalizesParsedJSONLikePython(t *testing.T) {
 		t.Fatalf("equivalent decoded JSON produced different fallback IDs: %q and %q", ids[0], ids[1])
 	}
 }
+
+
+func TestInstrumentStateTopDecodesPythonStateFeedAndCountsSkippedRows(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/MarketData/GetInstrumentStateTop/500" {
+			t.Fatalf("unexpected TSETMC state path: %s", r.URL.Path)
+		}
+		if r.Header.Get("Referer") != "https://tsetmc.ir/" ||
+			r.Header.Get("Origin") != "https://tsetmc.ir" ||
+			r.Header.Get("Accept") != "application/json,text/plain,*/*" ||
+			r.Header.Get("User-Agent") == "" {
+			t.Fatalf("Python-compatible state headers missing: %#v", r.Header)
+		}
+		_, _ = fmt.Fprint(w, `{"instrumentState":[
+			{"idn":268111,"insCode":123456789,"dEven":20261225,"hEven":172724,"lVal18AFC":"فولاد","cEtavalTitle":"ممنوع-متوقف","cEtaval":"ممنوع-متوقف","underSupervision":1},
+			null,
+			"bad-row",
+			{"idn":"000268112","insCode":"9988","dEven":"20261225","hEven":"173001","cEtaval":"مجاز"}
+		]}`)
+	}))
+	defer server.Close()
+
+	client := NewTSETMCClient(server.Client(), server.URL+"/api")
+	rows, rawCount, err := client.InstrumentStateTop(context.Background(), 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rawCount != 4 || len(rows) != 2 {
+		t.Fatalf("raw count=%d decoded rows=%d, want 4 and 2", rawCount, len(rows))
+	}
+	if string(rows[0].ID) != "268111" || string(rows[0].InsCode) != "123456789" ||
+		string(rows[0].Date) != "20261225" || string(rows[0].Time) != "172724" ||
+		string(rows[0].StateTitle) != "ممنوع-متوقف" || string(rows[0].UnderSupervision) != "1" {
+		t.Fatalf("state row was not decoded: %#v", rows[0])
+	}
+	if string(rows[1].ID) != "000268112" {
+		t.Fatalf("string state ID was not preserved: %#v", rows[1])
+	}
+}
+
+func TestInstrumentStateTopRejectsInvalidLimitsAndNonArray(t *testing.T) {
+	client := NewTSETMCClient(nil, "")
+	for _, top := range []int{0, 501, -1} {
+		if _, _, err := client.InstrumentStateTop(context.Background(), top); err == nil {
+			t.Fatalf("invalid top limit %d was accepted", top)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"instrumentState":null}`)
+	}))
+	defer server.Close()
+	client = NewTSETMCClient(server.Client(), server.URL)
+	if _, _, err := client.InstrumentStateTop(context.Background(), 500); err == nil {
+		t.Fatal("null state feed should be rejected")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 	"strings"
 	"time"
 
@@ -24,12 +25,13 @@ type SymbolSearcher interface {
 }
 
 type Bot struct {
-	config   Config
-	store    *Store
-	api      *API
-	search   SymbolSearcher
-	messages TSETMCMessageSource
-	logger   *slog.Logger
+	config       Config
+	store        *Store
+	api          *API
+	search       SymbolSearcher
+	messages     TSETMCMessageSource
+	stateChanges TSETMCStateSource
+	logger       *slog.Logger
 }
 
 func NewBot(config Config, store *Store, api *API, search SymbolSearcher, logger *slog.Logger) *Bot {
@@ -37,9 +39,10 @@ func NewBot(config Config, store *Store, api *API, search SymbolSearcher, logger
 		logger = slog.Default()
 	}
 	messageSource, _ := search.(TSETMCMessageSource)
+	stateSource, _ := search.(TSETMCStateSource)
 	return &Bot{
 		config: config, store: store, api: api, search: search,
-		messages: messageSource, logger: logger,
+		messages: messageSource, stateChanges: stateSource, logger: logger,
 	}
 }
 
@@ -61,16 +64,22 @@ func (b *Bot) Run(ctx context.Context) {
 	b.logger.Info("independent Telegram user bot started")
 	defer b.logger.Info("independent Telegram user bot stopped")
 
-	collectorDone := make(chan struct{})
+	var collectorWorkers sync.WaitGroup
 	if b.messages != nil {
+		collectorWorkers.Add(1)
 		go func() {
-			defer close(collectorDone)
+			defer collectorWorkers.Done()
 			b.runTSETMCCollector(ctx)
 		}()
-	} else {
-		close(collectorDone)
 	}
-	defer func() { <-collectorDone }()
+	if b.stateChanges != nil {
+		collectorWorkers.Add(1)
+		go func() {
+			defer collectorWorkers.Done()
+			b.runTSETMCStateCollector(ctx)
+		}()
+	}
+	defer collectorWorkers.Wait()
 
 	offset := int64(0)
 	lastUpdateReceived := time.Now()

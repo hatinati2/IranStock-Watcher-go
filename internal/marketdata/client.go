@@ -457,6 +457,92 @@ func (c *TSETMCClient) MessagesByInsCode(ctx context.Context, insCode string) ([
 	return messages, nil
 }
 
+
+type TSETMCInstrumentState struct {
+	ID               StringValue
+	InsCode          StringValue
+	Date             StringValue
+	Time             StringValue
+	Symbol           StringValue
+	StateTitle       StringValue
+	StateValue       StringValue
+	UnderSupervision StringValue
+}
+
+func (s *TSETMCInstrumentState) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		ID               StringValue `json:"idn"`
+		InsCode          StringValue `json:"insCode"`
+		Date             StringValue `json:"dEven"`
+		Time             StringValue `json:"hEven"`
+		Symbol           StringValue `json:"lVal18AFC"`
+		StateTitle       StringValue `json:"cEtavalTitle"`
+		StateValue       StringValue `json:"cEtaval"`
+		UnderSupervision StringValue `json:"underSupervision"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	s.ID = wire.ID
+	s.InsCode = wire.InsCode
+	s.Date = wire.Date
+	s.Time = wire.Time
+	s.Symbol = wire.Symbol
+	s.StateTitle = wire.StateTitle
+	s.StateValue = wire.StateValue
+	s.UnderSupervision = wire.UnderSupervision
+	return nil
+}
+
+// InstrumentStateTop reads the rolling market-wide state feed. The same
+// request gate is shared with per-instrument user-bot collection, as in Python.
+func (c *TSETMCClient) InstrumentStateTop(ctx context.Context, top int) ([]TSETMCInstrumentState, int, error) {
+	if top < 1 || top > 500 {
+		return nil, 0, errors.New("TSETMC instrument-state limit must be between 1 and 500")
+	}
+	if err := c.waitUserBotRequestSlot(ctx); err != nil {
+		return nil, 0, err
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	endpoint := c.baseURL + "/MarketData/GetInstrumentStateTop/" + strconv.Itoa(top)
+	var payload struct {
+		Rows json.RawMessage `json:"instrumentState"`
+	}
+	if err := getJSONWithHeaders(requestCtx, c.http, endpoint, &payload, map[string]string{
+		"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+		"Accept":     "application/json,text/plain,*/*",
+		"Referer":    "https://tsetmc.ir/",
+		"Origin":     "https://tsetmc.ir",
+	}); err != nil {
+		return nil, 0, fmt.Errorf("TSETMC instrument state top: %w", err)
+	}
+	if len(payload.Rows) == 0 {
+		return []TSETMCInstrumentState{}, 0, nil
+	}
+	if strings.TrimSpace(string(payload.Rows)) == "null" {
+		return nil, 0, errors.New("TSETMC instrument-state list is invalid")
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(payload.Rows, &rows); err != nil {
+		return nil, 0, fmt.Errorf("decode TSETMC instrument-state list: %w", err)
+	}
+	items := make([]TSETMCInstrumentState, 0, len(rows))
+	for _, raw := range rows {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			continue
+		}
+		var item TSETMCInstrumentState
+		if err := json.Unmarshal(trimmed, &item); err != nil {
+			return nil, 0, fmt.Errorf("decode TSETMC instrument-state row: %w", err)
+		}
+		items = append(items, item)
+	}
+	return items, len(rows), nil
+}
+
 func (c *TSETMCClient) MessagesByFlow(ctx context.Context, flow string, top int) ([]SupervisorMessage, error) {
 	flow = strings.TrimSpace(flow)
 	if flow == "" || len(flow) > 2 {
