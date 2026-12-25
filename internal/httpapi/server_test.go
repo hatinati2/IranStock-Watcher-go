@@ -558,8 +558,8 @@ func TestCodalPageSearchesAndRestrictsExternalLinks(t *testing.T) {
 			t.Fatalf("unexpected Codal endpoint/query: %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"Total":21,"Page":1,"Letters":[
-			{"TracingNo":1278431,"Symbol":"وبملت","CompanyName":"بانک ملت","Title":"گزارش فعالیت ماهانه","LetterCode":"ن-۱۰","PublishDateTime":"۱۴۰۳/۰۹/۱۴","Url":"/Reports/Decision.aspx?LetterSerial=abc","PdfUrl":"DownloadFile.aspx?hs=abc"},
-			{"TracingNo":1278432,"Symbol":"وبملت","CompanyName":"بانک ملت","Title":"لینک نامعتبر","LetterCode":"ن-۱۱","PublishDateTime":"۱۴۰۳/۰۹/۱۵","Url":"https://evil.example/attack"}
+			{"TracingNo":1278431,"Symbol":"وبملت","CompanyName":"بانک ملت","Title":"گزارش فعالیت ماهانه","LetterCode":"ن-۱۰","PublishDateTime":"۱۴۰۳/۰۹/۱۴","SentDateTime":"۱۴۰۳/۰۹/۱۳","Url":"/Reports/Decision.aspx?LetterSerial=abc","PdfUrl":"DownloadFile.aspx?hs=abc","ExcelUrl":"HTTPS://WWW.CODAL.IR/DownloadFile.aspx?type=xls","AttachmentUrl":"Attachments/monthly.xlsx"},
+			{"TracingNo":1278432,"Symbol":"وبملت","CompanyName":"بانک ملت","Title":"لینک نامعتبر","LetterCode":"ن-۱۱","PublishDateTime":"۱۴۰۳/۰۹/۱۵","Url":"https://evil.example/attack","AttachmentUrl":"https://www.codal.ir@evil.example/attack"}
 		]}`))
 	}))
 	defer upstream.Close()
@@ -575,12 +575,23 @@ func TestCodalPageSearchesAndRestrictsExternalLinks(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(body, "گزارش فعالیت ماهانه") {
 		t.Fatalf("Codal page failed: status=%d body=%s", rec.Code, body)
 	}
-	if !strings.Contains(body, "https://www.codal.ir/Reports/Decision.aspx?LetterSerial=abc") ||
-		!strings.Contains(body, "https://www.codal.ir/DownloadFile.aspx?hs=abc") {
-		t.Fatalf("expected safe Codal URLs were not rendered: %s", body)
+	for _, expected := range []string{
+		"https://www.codal.ir/Reports/Decision.aspx?LetterSerial=abc",
+		"https://www.codal.ir/DownloadFile.aspx?hs=abc",
+		"https://www.codal.ir/DownloadFile.aspx?type=xls",
+		"https://www.codal.ir/Attachments/monthly.xlsx",
+		"https://www.codal.ir/ReportList.aspx?search&TracingNo=1278432",
+		"تاریخ ارسال: ۱۴۰۳/۰۹/۱۳",
+		"شناسه پیگیری:",
+		"دریافت Excel",
+		"دریافت فایل پیوست",
+	} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("expected Codal field/link %q was not rendered: %s", expected, body)
+		}
 	}
-	if strings.Contains(body, "evil.example") {
-		t.Fatalf("untrusted external host was rendered as a Codal link: %s", body)
+	if strings.Contains(body, "evil.example") || strings.Contains(body, "codal.ir@") {
+		t.Fatalf("untrusted external host or userinfo URL was rendered as a Codal link: %s", body)
 	}
 	if !strings.Contains(body, "صفحه بعد") {
 		t.Fatalf("pagination link was not rendered: %s", body)
