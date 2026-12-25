@@ -97,7 +97,7 @@ func (w *Worker) RunOnce(ctx context.Context) (result CycleResult, cycleErr erro
 	if err != nil {
 		return CycleResult{}, err
 	}
-	result := CycleResult{Claimed: len(items)}
+	result = CycleResult{Claimed: len(items)}
 	for index, item := range items {
 		if ctx.Err() != nil {
 			w.releaseUnprocessed(items[index:], ctx.Err())
