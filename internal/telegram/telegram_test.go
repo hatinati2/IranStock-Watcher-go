@@ -66,8 +66,8 @@ func TestSendMessageClassifiesTelegramErrorsAndRetryAfter(t *testing.T) {
 		},
 		{
 			name: "rate limit header", status: http.StatusTooManyRequests,
-			body: `{"ok":false,"error_code":429,"description":"Too Many Requests"}`,
-			header: "19",
+			body:      `{"ok":false,"error_code":429,"description":"Too Many Requests"}`,
+			header:    "19",
 			temporary: true, retry: 19 * time.Second,
 		},
 		{
@@ -258,7 +258,6 @@ func openTestStore(t *testing.T) *storage.Store {
 	})
 	return store
 }
-
 
 func TestWorkerMarksForbiddenDestinationAsTerminalFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
