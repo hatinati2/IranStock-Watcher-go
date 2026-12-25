@@ -97,10 +97,15 @@ mv -f "$tmp_binary" "${BIN_DIR}/iranstock-watcher-go"
 if [[ ! -f "$ENV_FILE" ]]; then
     install -d -m 0755 /etc/default
     cat > "$ENV_FILE" <<'ENV'
-# HTTP only. Keep localhost binding until authentication and the full panel exist.
-HTTP_ADDR=127.0.0.1:8080
+# HTTP only. Listen on all IPv4 interfaces; port is configurable.
+HTTP_ADDR=0.0.0.0:8080
 ENV
     chmod 0644 "$ENV_FILE"
+fi
+
+# Migrate only the previous installer default; preserve any administrator-selected address or port.
+if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
+    sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
 fi
 
 cat > "$SERVICE_FILE" <<UNIT
@@ -152,7 +157,7 @@ systemctl enable --now "$SERVICE_NAME"
 
 # shellcheck disable=SC1090
 source "$ENV_FILE"
-HTTP_ADDR="${HTTP_ADDR:-127.0.0.1:8080}"
+HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
 HEALTH_PORT="${HTTP_ADDR##*:}"
 for attempt in $(seq 1 20); do
     if curl -fsS --max-time 2 "http://127.0.0.1:${HEALTH_PORT}/healthz" >/dev/null; then
@@ -173,8 +178,9 @@ Installed:
   Source:  ${APP_DIR}
   Binary:  ${BIN_DIR}/iranstock-watcher-go
   Config:  ${ENV_FILE}
-  Local:   http://127.0.0.1:${HEALTH_PORT}/healthz
+  Bind:    ${HTTP_ADDR}
+  Check:   http://127.0.0.1:${HEALTH_PORT}/healthz
 
-No firewall rules were changed. The service listens on localhost by default.
+No firewall rules were changed. The HTTP listener binds to all IPv4 interfaces by default.
 The project uses an HTTP listener only; HTTPS listeners, WebSocket and tunnels are not enabled.
 INFO
