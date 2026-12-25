@@ -8,10 +8,10 @@ import (
 )
 
 const (
-	BrsAPICodal           = "brsapi_codal"
-	CodalSearch           = "codal_search"
-	TSETMCPreparedSymbol  = "tsetmc_prepared_symbol"
-	TSETMCPreparedGlobal  = "tsetmc_prepared_global"
+	BrsAPICodal          = "brsapi_codal"
+	CodalSearch          = "codal_search"
+	TSETMCPreparedSymbol = "tsetmc_prepared_symbol"
+	TSETMCPreparedGlobal = "tsetmc_prepared_global"
 )
 
 var AllCodalProviders = []string{
@@ -28,10 +28,10 @@ const (
 )
 
 type Settings struct {
-	Order          []string
-	Enabled        []string
-	BrsAPIKey      string
-	PagesPerCycle  int
+	Order         []string
+	Enabled       []string
+	BrsAPIKey     string
+	PagesPerCycle int
 }
 
 func FromValues(values map[string]string) (Settings, error) {

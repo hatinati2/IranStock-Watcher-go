@@ -24,15 +24,15 @@ type apiProviderRow struct {
 }
 
 type apiProvidersPageData struct {
-	Username       string
-	BasePath       string
-	CSRFToken      string
-	Providers      []apiProviderRow
-	KeyConfigured  bool
-	PagesPerCycle  int
-	LastProvider   string
-	Error          string
-	Success        string
+	Username      string
+	BasePath      string
+	CSRFToken     string
+	Providers     []apiProviderRow
+	KeyConfigured bool
+	PagesPerCycle int
+	LastProvider  string
+	Error         string
+	Success       string
 }
 
 var apiProvidersPage = template.Must(template.New("api-providers").Parse(`<!doctype html>

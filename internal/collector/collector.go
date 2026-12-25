@@ -69,7 +69,7 @@ func New(store *storage.Store, tsetmc *marketdata.TSETMCClient, logger *slog.Log
 		logger = slog.Default()
 	}
 	return &Collector{
-		store:  store, tsetmc: tsetmc,
+		store: store, tsetmc: tsetmc,
 		codal:  marketdata.NewCodalClient(nil, ""),
 		brsapi: marketdata.NewBrsAPIClient(nil, ""),
 		alerts: managementalerts.New(store, nil, logger),
