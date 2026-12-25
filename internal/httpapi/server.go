@@ -14,6 +14,7 @@ import (
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/telegram"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/userbot"
 )
 
 const serviceName = "iranstock-watcher-go"
@@ -38,6 +39,7 @@ type Server struct {
 	backupTelegram *backuptelegram.Manager
 	backupConfig   compatbackup.Config
 	monitor        MonitorControl
+	userBot        *userbot.Manager
 }
 
 type response struct {
@@ -98,6 +100,11 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("POST "+basePath+"/test/telegram", s.telegramSendTestPOST)
 	s.mux.HandleFunc("POST "+basePath+"/test/codal", s.codalTestPOST)
 	s.mux.HandleFunc("GET "+basePath+"/alerts", s.alertsGET)
+
+	s.mux.HandleFunc("GET "+basePath+"/user-bot/settings", s.userBotSettingsGET)
+	s.mux.HandleFunc("POST "+basePath+"/user-bot/settings", s.userBotSettingsPOST)
+	s.mux.HandleFunc("POST "+basePath+"/user-bot/test", s.userBotTestPOST)
+	s.mux.HandleFunc("POST "+basePath+"/user-bot/service/{action}", s.userBotServicePOST)
 	s.mux.HandleFunc("POST "+basePath+"/alerts/save", s.alertsSavePOST)
 	s.mux.HandleFunc("POST "+basePath+"/alerts/test", s.alertsTestPOST)
 	s.mux.HandleFunc("GET "+basePath+"/watchlist", s.watchlistGET)
@@ -270,6 +277,11 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+
+func (s *Server) SetUserBotManager(manager *userbot.Manager) {
+	s.userBot = manager
 }
 
 func (s *Server) SetBackupTelegramAlertReporter(reporter backuptelegram.AlertReporter) {

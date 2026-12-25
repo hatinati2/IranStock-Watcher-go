@@ -218,6 +218,13 @@ func (s *Store) initialize(ctx context.Context) error {
 	return nil
 }
 
+func (s *Store) Path() string {
+	if s == nil {
+		return ""
+	}
+	return s.path
+}
+
 func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil

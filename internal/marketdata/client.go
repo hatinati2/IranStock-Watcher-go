@@ -75,7 +75,8 @@ type Instrument struct {
 	Name      string      `json:"lVal30"`
 	Flow      StringValue `json:"flow"`
 	FlowTitle string      `json:"flowTitle"`
-	ISIN      string      `json:"cIsin"`
+	ISIN      string          `json:"cIsin"`
+	LastDate json.RawMessage `json:"lastDate"`
 }
 
 type tsetmcSearchResponse struct {
@@ -83,18 +84,141 @@ type tsetmcSearchResponse struct {
 }
 
 type TSETMCClient struct {
-	baseURL string
-	http    *http.Client
+	baseURL            string
+	http               *http.Client
+	searchCacheEnabled bool
+	searchCacheMu      sync.Mutex
+	searchCache        map[string]userBotSearchCacheEntry
+}
+
+type userBotSearchCacheEntry struct {
+	expiresAt time.Time
+	items     []Instrument
 }
 
 func NewTSETMCClient(client *http.Client, baseURL string) *TSETMCClient {
+	useSearchCache := client == nil
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = DefaultTSETMCBaseURL
 	}
-	return &TSETMCClient{baseURL: strings.TrimRight(baseURL, "/"), http: client}
+	return &TSETMCClient{
+		baseURL: strings.TrimRight(baseURL, "/"), http: client,
+		searchCacheEnabled: useSearchCache,
+		searchCache: make(map[string]userBotSearchCacheEntry),
+	}
+}
+
+
+ // SearchUserBotInstruments follows the standalone Python user-bot search.
+
+// SearchUserBotInstruments mirrors the standalone Python user-bot search.
+func (c *TSETMCClient) SearchUserBotInstruments(ctx context.Context, query string) ([]Instrument, error) {
+	query = strings.Join(strings.Fields(strings.TrimSpace(query)), " ")
+	if len([]rune(query)) < 2 || len([]rune(query)) > 40 {
+		return nil, errors.New("عبارت جست‌وجو باید بین ۲ تا ۴۰ نویسه باشد.")
+	}
+	cacheKey := strings.ToLower(query)
+	if c.searchCacheEnabled {
+		if items, ok := c.cachedUserBotSearch(cacheKey); ok {
+			return items, nil
+		}
+	}
+
+	searchCtx := ctx
+	cancel := func() {}
+	if _, ok := ctx.Deadline(); !ok {
+		searchCtx, cancel = context.WithTimeout(ctx, 8*time.Second)
+	}
+	defer cancel()
+
+	endpoint := c.baseURL + "/Instrument/GetInstrumentSearch/" + url.PathEscape(query)
+	var payload tsetmcSearchResponse
+	if err := getJSONWithHeaders(searchCtx, c.http, endpoint, &payload, map[string]string{
+		"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+		"Accept": "application/json,text/plain,*/*",
+		"Referer": "https://tsetmc.ir/",
+		"Origin": "https://tsetmc.ir",
+	}); err != nil {
+		return nil, fmt.Errorf("TSETMC user-bot symbol search: %w", err)
+	}
+
+	results := make([]Instrument, 0, 10)
+	for _, item := range payload.Items {
+		if item.LastDate != nil {
+			raw := strings.TrimSpace(string(item.LastDate))
+			if raw == "null" {
+				raw = ""
+			}
+			raw = strings.Trim(raw, "\"")
+			if raw == "" || raw == "false" {
+				continue
+			}
+			if lastDate, err := strconv.ParseInt(raw, 10, 64); err == nil && lastDate == 0 {
+				continue
+			}
+		}
+		code := strings.TrimSpace(string(item.InsCode))
+		symbol := strings.TrimSpace(item.Symbol)
+		if code == "" || symbol == "" || len(code) > 48 {
+			continue
+		}
+		item.InsCode = StringValue(code)
+		item.Symbol = symbol
+		item.Name = strings.TrimSpace(item.Name)
+		item.FlowTitle = strings.TrimSpace(item.FlowTitle)
+		results = append(results, item)
+		if len(results) >= 10 {
+			break
+		}
+	}
+	if c.searchCacheEnabled {
+		c.storeUserBotSearch(cacheKey, results)
+	}
+	return append([]Instrument(nil), results...), nil
+}
+
+func (c *TSETMCClient) cachedUserBotSearch(key string) ([]Instrument, bool) {
+	now := time.Now()
+	c.searchCacheMu.Lock()
+	defer c.searchCacheMu.Unlock()
+	entry, ok := c.searchCache[key]
+	if !ok {
+		return nil, false
+	}
+	if !now.Before(entry.expiresAt) {
+		delete(c.searchCache, key)
+		return nil, false
+	}
+	return append([]Instrument(nil), entry.items...), true
+}
+
+func (c *TSETMCClient) storeUserBotSearch(key string, items []Instrument) {
+	now := time.Now()
+	c.searchCacheMu.Lock()
+	defer c.searchCacheMu.Unlock()
+	for cacheKey, entry := range c.searchCache {
+		if !now.Before(entry.expiresAt) {
+			delete(c.searchCache, cacheKey)
+		}
+	}
+	if len(c.searchCache) >= 256 {
+		var oldestKey string
+		var oldestExpiry time.Time
+		for cacheKey, entry := range c.searchCache {
+			if oldestKey == "" || entry.expiresAt.Before(oldestExpiry) {
+				oldestKey = cacheKey
+				oldestExpiry = entry.expiresAt
+			}
+		}
+		delete(c.searchCache, oldestKey)
+	}
+	c.searchCache[key] = userBotSearchCacheEntry{
+		expiresAt: now.Add(90 * time.Second),
+		items: append([]Instrument(nil), items...),
+	}
 }
 
 func (c *TSETMCClient) SearchInstruments(ctx context.Context, query string) ([]Instrument, error) {

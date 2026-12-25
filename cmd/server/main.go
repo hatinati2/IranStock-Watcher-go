@@ -18,6 +18,7 @@ import (
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/telegram"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/userbot"
 )
 
 func main() {
@@ -66,6 +67,18 @@ func main() {
 		os.Exit(1)
 	}
 	api.SetCodalClient(codalClient)
+	userBotDBPath := os.Getenv("USER_BOT_DB_PATH")
+	if userBotDBPath == "" {
+		userBotDBPath = filepath.Join(dataDir, "user-bot.sqlite3")
+	}
+	userBotManager := userbot.NewManager(
+		database,
+		filepath.Join(dataDir, "user-bot.env"),
+		userBotDBPath,
+		marketdata.NewTSETMCClient(nil, ""),
+	)
+	api.SetUserBotManager(userBotManager)
+	defer userBotManager.Close()
 
 	server := &http.Server{
 		Addr:              addr,
@@ -79,6 +92,10 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if err := userBotManager.StartIfEnabled(ctx); err != nil {
+		logger.Error("persisted user-bot auto-start failed", "error", err)
+	}
 
 	collectionWorker := collector.New(database, nil, logger)
 	collectionWorker.SetCodalClient(codalClient)

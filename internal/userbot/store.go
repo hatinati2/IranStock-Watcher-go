@@ -1,0 +1,381 @@
+package userbot
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct {
+	db *sql.DB
+}
+
+type User struct {
+	TelegramUserID int64
+	ChatID         int64
+	Username       string
+	FirstName      string
+	AccessState    string
+	LastSeenAt     string
+}
+
+type Symbol struct {
+	InsCode string
+	Symbol  string
+	Name    string
+	Flow    string
+	AddedAt string
+}
+
+type SymbolCandidate struct {
+	InsCode  string
+	Symbol   string
+	Name     string
+	Flow     string
+	ExpiresAt float64
+}
+
+func OpenStore(ctx context.Context, path string) (*Store, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("user-bot database path is required")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve user-bot database path: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(absolute), 0o750); err != nil {
+		return nil, fmt.Errorf("create user-bot database directory: %w", err)
+	}
+	if info, err := os.Lstat(absolute); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return nil, errors.New("user-bot database must be a regular file, not a symlink")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("inspect user-bot database: %w", err)
+	}
+	file, err := os.OpenFile(absolute, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("create user-bot database: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return nil, fmt.Errorf("close user-bot database: %w", err)
+	}
+	if err := os.Chmod(absolute, 0o600); err != nil {
+		return nil, fmt.Errorf("protect user-bot database: %w", err)
+	}
+	db, err := sql.Open("sqlite", absolute)
+	if err != nil {
+		return nil, fmt.Errorf("open user-bot SQLite database: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
+	store := &Store{db: db}
+	for _, statement := range []string{
+		"PRAGMA busy_timeout = 5000",
+		"PRAGMA foreign_keys = ON",
+		"PRAGMA journal_mode = WAL",
+		"PRAGMA synchronous = NORMAL",
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("configure user-bot SQLite: %w", err)
+		}
+	}
+	schema := []string{
+		"CREATE TABLE IF NOT EXISTS user_bot_users (" +
+			"telegram_user_id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, " +
+			"username TEXT NOT NULL DEFAULT '', first_name TEXT NOT NULL DEFAULT '', " +
+			"access_state TEXT NOT NULL DEFAULT 'pending' CHECK(access_state IN ('pending','active','blocked')), " +
+			"created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS user_bot_memberships (" +
+			"telegram_user_id INTEGER PRIMARY KEY, channel_id TEXT NOT NULL, " +
+			"member_status TEXT NOT NULL DEFAULT 'unknown', is_member INTEGER NOT NULL DEFAULT 0 CHECK(is_member IN (0,1)), " +
+			"checked_at TEXT NOT NULL, valid_until REAL NOT NULL DEFAULT 0, last_error_code INTEGER, " +
+			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
+		"CREATE TABLE IF NOT EXISTS user_bot_symbols (" +
+			"telegram_user_id INTEGER NOT NULL, ins_code TEXT NOT NULL, symbol TEXT NOT NULL, " +
+			"name TEXT NOT NULL DEFAULT '', flow TEXT NOT NULL DEFAULT '', added_at TEXT NOT NULL, " +
+			"PRIMARY KEY(telegram_user_id, ins_code), " +
+			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_symbols_ins_code ON user_bot_symbols(ins_code)",
+		"CREATE TABLE IF NOT EXISTS user_bot_symbol_candidates (" +
+			"telegram_user_id INTEGER NOT NULL, ins_code TEXT NOT NULL, symbol TEXT NOT NULL, " +
+			"name TEXT NOT NULL DEFAULT '', flow TEXT NOT NULL DEFAULT '', expires_at REAL NOT NULL, " +
+			"PRIMARY KEY(telegram_user_id, ins_code), " +
+			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
+		"CREATE TABLE IF NOT EXISTS user_bot_user_state (" +
+			"telegram_user_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, " +
+			"PRIMARY KEY(telegram_user_id, key), " +
+			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
+		"CREATE TABLE IF NOT EXISTS user_bot_updates (update_id INTEGER PRIMARY KEY, processed_at TEXT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS user_bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("begin user-bot schema initialization: %w", err)
+	}
+	for _, statement := range schema {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			_ = tx.Rollback()
+			_ = db.Close()
+			return nil, fmt.Errorf("initialize user-bot schema: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("commit user-bot schema: %w", err)
+	}
+	return store, nil
+}
+
+func (s *Store) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+func (s *Store) UpsertUser(ctx context.Context, user User) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO user_bot_users(telegram_user_id,chat_id,username,first_name,access_state,created_at,last_seen_at) "+
+			"VALUES(?,?,?,?, 'pending',?,?) ON CONFLICT(telegram_user_id) DO UPDATE SET "+
+			"chat_id=excluded.chat_id,"+
+			"username=CASE WHEN excluded.username<>'' THEN excluded.username ELSE user_bot_users.username END,"+
+			"first_name=CASE WHEN excluded.first_name<>'' THEN excluded.first_name ELSE user_bot_users.first_name END,"+
+			"last_seen_at=excluded.last_seen_at",
+		user.TelegramUserID, user.ChatID, truncateUserValue(strings.TrimSpace(user.Username), 64),
+		truncateUserValue(strings.TrimSpace(user.FirstName), 128), now, now,
+	)
+	if err != nil {
+		return fmt.Errorf("upsert user-bot user: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) RecordMembership(ctx context.Context, userID int64, channel, status string, member bool, validUntil float64, errorCode int) error {
+	checkedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	var code any
+	if errorCode != 0 {
+		code = errorCode
+	}
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO user_bot_memberships(telegram_user_id,channel_id,member_status,is_member,checked_at,valid_until,last_error_code) "+
+			"VALUES(?,?,?,?,?,?,?) ON CONFLICT(telegram_user_id) DO UPDATE SET "+
+			"channel_id=excluded.channel_id,member_status=excluded.member_status,is_member=excluded.is_member,"+
+			"checked_at=excluded.checked_at,valid_until=excluded.valid_until,last_error_code=excluded.last_error_code",
+		userID, channel, status, boolInt(member), checkedAt, validUntil, code,
+	)
+	if err != nil {
+		return fmt.Errorf("record user-bot membership: %w", err)
+	}
+	accessState := "pending"
+	if member {
+		accessState = "active"
+	}
+	if _, err := s.db.ExecContext(ctx,
+		"UPDATE user_bot_users SET access_state=? WHERE telegram_user_id=?",
+		accessState, userID,
+	); err != nil {
+		return fmt.Errorf("update user-bot access state: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) HasValidMembership(ctx context.Context, userID int64, channel string, now float64) (bool, error) {
+	var exists int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT 1 FROM user_bot_memberships WHERE telegram_user_id=? AND channel_id=? AND is_member=1 AND valid_until>? LIMIT 1",
+		userID, channel, now,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check user-bot membership cache: %w", err)
+	}
+	return true, nil
+}
+
+func (s *Store) SetUserState(ctx context.Context, userID int64, key, value string) error {
+	if key == "" {
+		return errors.New("user state key is required")
+	}
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO user_bot_user_state(telegram_user_id,key,value,updated_at) VALUES(?,?,?,?) "+
+			"ON CONFLICT(telegram_user_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+		userID, key, value, time.Now().UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return fmt.Errorf("save user-bot state: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) UserState(ctx context.Context, userID int64, key string) (string, bool, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx,
+		"SELECT value FROM user_bot_user_state WHERE telegram_user_id=? AND key=?",
+		userID, key,
+	).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read user-bot state: %w", err)
+	}
+	return value, true, nil
+}
+
+func (s *Store) ClearUserState(ctx context.Context, userID int64, key string) error {
+	_, err := s.db.ExecContext(ctx,
+		"DELETE FROM user_bot_user_state WHERE telegram_user_id=? AND key=?",
+		userID, key,
+	)
+	if err != nil {
+		return fmt.Errorf("clear user-bot state: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) AddSymbol(ctx context.Context, userID int64, symbol Symbol) (bool, error) {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := s.db.ExecContext(ctx,
+		"INSERT OR IGNORE INTO user_bot_symbols(telegram_user_id,ins_code,symbol,name,flow,added_at) VALUES(?,?,?,?,?,?)",
+		userID, strings.TrimSpace(symbol.InsCode), truncateUserValue(strings.TrimSpace(symbol.Symbol), 64),
+		truncateUserValue(strings.TrimSpace(symbol.Name), 256), truncateUserValue(strings.TrimSpace(symbol.Flow), 128), now,
+	)
+	if err != nil {
+		return false, fmt.Errorf("add user-bot symbol: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	return affected == 1, err
+}
+
+func (s *Store) RemoveSymbol(ctx context.Context, userID int64, insCode string) (bool, error) {
+	result, err := s.db.ExecContext(ctx,
+		"DELETE FROM user_bot_symbols WHERE telegram_user_id=? AND ins_code=?",
+		userID, strings.TrimSpace(insCode),
+	)
+	if err != nil {
+		return false, fmt.Errorf("remove user-bot symbol: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	return affected > 0, err
+}
+
+func (s *Store) UserSymbols(ctx context.Context, userID int64) ([]Symbol, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT ins_code,symbol,name,flow,added_at FROM user_bot_symbols WHERE telegram_user_id=? ORDER BY symbol COLLATE NOCASE",
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("read user-bot symbols: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Symbol, 0)
+	for rows.Next() {
+		var item Symbol
+		if err := rows.Scan(&item.InsCode, &item.Symbol, &item.Name, &item.Flow, &item.AddedAt); err != nil {
+			return nil, fmt.Errorf("scan user-bot symbol: %w", err)
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) CacheSymbolCandidates(ctx context.Context, userID int64, items []SymbolCandidate) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin symbol candidate cache: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"DELETE FROM user_bot_symbol_candidates WHERE telegram_user_id=? AND expires_at<=?",
+		userID, float64(time.Now().Unix()),
+	); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	for _, item := range items {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO user_bot_symbol_candidates(telegram_user_id,ins_code,symbol,name,flow,expires_at) VALUES(?,?,?,?,?,?) "+
+				"ON CONFLICT(telegram_user_id,ins_code) DO UPDATE SET "+
+				"symbol=excluded.symbol,name=excluded.name,flow=excluded.flow,expires_at=excluded.expires_at",
+			userID, item.InsCode, truncateUserValue(item.Symbol, 64),
+			truncateUserValue(item.Name, 256), truncateUserValue(item.Flow, 128), item.ExpiresAt,
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("cache user-bot symbol candidate: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit symbol candidate cache: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) SymbolCandidate(ctx context.Context, userID int64, insCode string, now float64) (SymbolCandidate, bool, error) {
+	var item SymbolCandidate
+	err := s.db.QueryRowContext(ctx,
+		"SELECT ins_code,symbol,name,flow,expires_at FROM user_bot_symbol_candidates "+
+			"WHERE telegram_user_id=? AND ins_code=? AND expires_at>?",
+		userID, insCode, now,
+	).Scan(&item.InsCode, &item.Symbol, &item.Name, &item.Flow, &item.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SymbolCandidate{}, false, nil
+	}
+	if err != nil {
+		return SymbolCandidate{}, false, fmt.Errorf("read user-bot symbol candidate: %w", err)
+	}
+	return item, true, nil
+}
+
+func (s *Store) IsUpdateProcessed(ctx context.Context, updateID int64) (bool, error) {
+	var exists int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT 1 FROM user_bot_updates WHERE update_id=?",
+		updateID,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check processed Telegram update: %w", err)
+	}
+	return true, nil
+}
+
+func (s *Store) RecordUpdate(ctx context.Context, updateID int64) error {
+	_, err := s.db.ExecContext(ctx,
+		"INSERT OR IGNORE INTO user_bot_updates(update_id,processed_at) VALUES(?,?)",
+		updateID, time.Now().UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return fmt.Errorf("record processed Telegram update: %w", err)
+	}
+	return nil
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func truncateUserValue(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}

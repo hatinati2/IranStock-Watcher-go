@@ -235,3 +235,83 @@ func TestCodal429EnforcesPythonCooldownAndDefault(t *testing.T) {
 		})
 	}
 }
+
+
+func TestUserBotSearchFiltersDeletedListingsAndLimitsResults(t *testing.T) {
+	var seenPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPath = r.URL.Path
+		_, _ = fmt.Fprint(w, `{"instrumentSearch":[
+			{"insCode":"10","lVal18AFC":"حذف‌شده","lVal30":"نماد قدیمی","lastDate":0},
+			{"insCode":"11","lVal18AFC":"فولاد","lVal30":"فولاد مبارکه","lastDate":20261225,"flow":1,"flowTitle":"بورس"},
+			{"insCode":"12","lVal18AFC":"فولاد2","lVal30":"فولاد فرابورس","lastDate":"20261224"},
+			{"insCode":"13","lVal18AFC":"حذف‌شده۲","lVal30":"نماد قدیمی","lastDate":""}
+		]}`)
+	}))
+	defer server.Close()
+
+	client := NewTSETMCClient(server.Client(), server.URL)
+	items, err := client.SearchUserBotInstruments(context.Background(), "فولاد")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(seenPath, "/Instrument/GetInstrumentSearch/فولاد") {
+		t.Fatalf("unexpected URL path: %q", seenPath)
+	}
+	if len(items) != 2 || string(items[0].InsCode) != "11" || string(items[1].InsCode) != "12" {
+		t.Fatalf("deleted listings were not filtered: %#v", items)
+	}
+	for _, query := range []string{"", "ا", strings.Repeat("x", 41)} {
+		if _, err := client.SearchUserBotInstruments(context.Background(), query); err == nil {
+			t.Fatalf("invalid query %q was accepted", query)
+		}
+	}
+}
+
+
+
+func TestUserBotSearchCachesDefaultClientButNotInjectedClients(t *testing.T) {
+	t.Run("default client caches for repeated query", func(t *testing.T) {
+		var calls int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if r.Header.Get("Referer") != "https://tsetmc.ir/" ||
+				r.Header.Get("Origin") != "https://tsetmc.ir" ||
+				r.Header.Get("Accept") != "application/json,text/plain,*/*" {
+				t.Fatalf("Python-compatible search headers missing: %#v", r.Header)
+			}
+			_, _ = fmt.Fprint(w, `{"instrumentSearch":[{"insCode":"11","lVal18AFC":"فولاد","lVal30":"فولاد مبارکه","lastDate":20261225}]}`)
+		}))
+		defer server.Close()
+
+		client := NewTSETMCClient(nil, server.URL)
+		for range 2 {
+			items, err := client.SearchUserBotInstruments(context.Background(), "فولاد")
+			if err != nil || len(items) != 1 || string(items[0].InsCode) != "11" {
+				t.Fatalf("search result = %#v, err=%v", items, err)
+			}
+		}
+		if calls != 1 {
+			t.Fatalf("default client made %d requests, want one cached request", calls)
+		}
+	})
+
+	t.Run("injected client bypasses cache", func(t *testing.T) {
+		var calls int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			_, _ = fmt.Fprint(w, `{"instrumentSearch":[{"insCode":"11","lVal18AFC":"فولاد","lastDate":20261225}]}`)
+		}))
+		defer server.Close()
+
+		client := NewTSETMCClient(server.Client(), server.URL)
+		for range 2 {
+			if _, err := client.SearchUserBotInstruments(context.Background(), "فولاد"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls != 2 {
+			t.Fatalf("injected client made %d requests, want two uncached requests", calls)
+		}
+	})
+}
