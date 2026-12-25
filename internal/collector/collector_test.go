@@ -174,3 +174,67 @@ func TestRunDueHonorsPersistedInterval(t *testing.T) {
 		t.Fatalf("TSETMC next-run timestamp was not persisted: %s", status.TSETMC.NextRunAt)
 	}
 }
+
+func TestSendHistorySuppressesInitialQueueButNotNewMessages(t *testing.T) {
+	var cycle atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/Msg/GetMsgByFlow/0/200" {
+			http.NotFound(w, r)
+			return
+		}
+		if cycle.Add(1) == 1 {
+			_, _ = io.WriteString(w, `{"msg":[{"tseMsgIdn":5001,"dEven":20261225,"hEven":1,"tseTitle":"پیام قبلی","tseDesc":"سوابق","flow":0}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"msg":[
+			{"tseMsgIdn":5001,"dEven":20261225,"hEven":1,"tseTitle":"پیام قبلی","tseDesc":"سوابق","flow":0},
+			{"tseMsgIdn":5002,"dEven":20261225,"hEven":2,"tseTitle":"پیام جدید","tseDesc":"جدید","flow":0}
+		]}`)
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SaveSettings(ctx, map[string]string{
+		"send_history": "0",
+		"codal_enabled": "0",
+		"telegram_token": "configured-token",
+		"telegram_tsetmc_channel_id": "@market",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"), nil)
+	if _, err := worker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.PendingDeliveryCount(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 {
+		t.Fatalf("historical backfill should not queue deliveries when send_history=0; got %d", pending)
+	}
+
+	if _, err := worker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = store.PendingDeliveryCount(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending != 1 {
+		t.Fatalf("new message should be queued after initial baseline; got %d", pending)
+	}
+	messages, err := store.Messages(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 {
+		t.Fatalf("expected old and new messages to be persisted, got %d", len(messages))
+	}
+}
