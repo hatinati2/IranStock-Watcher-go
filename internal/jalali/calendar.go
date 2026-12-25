@@ -37,13 +37,13 @@ type Date struct {
 }
 
 type Month struct {
-	Year       int    `json:"year"`
-	Month      int    `json:"month"`
-	MonthTitle string `json:"month_title"`
-	MonthName  string `json:"month_name"`
+	Year        int    `json:"year"`
+	Month       int    `json:"month"`
+	MonthTitle  string `json:"month_title"`
+	MonthName   string `json:"month_name"`
 	DaysInMonth int   `json:"days_in_month"`
-	Cells      []*int `json:"cells"`
-	TodayDay   int    `json:"today_day"`
+	Cells       []*int `json:"cells"`
+	TodayDay    int    `json:"today_day"`
 }
 
 func ASCIIDigits(value string) string {
@@ -204,7 +204,7 @@ func Calendar(year, month int, today time.Time) (Month, error) {
 	return Month{
 		Year: year, Month: month,
 		MonthTitle: name + " " + PersianDigits(strconv.Itoa(year)),
-		MonthName: name, DaysInMonth: days, Cells: cells, TodayDay: todayDay,
+		MonthName:  name, DaysInMonth: days, Cells: cells, TodayDay: todayDay,
 	}, nil
 }
 

@@ -148,7 +148,7 @@ func TestRunDueHonorsPersistedInterval(t *testing.T) {
 	}
 	defer store.Close()
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date":   "1405/09/01",
+		"start_date":    "1405/09/01",
 		"poll_interval": "15",
 		"codal_enabled": "0",
 	}); err != nil {
@@ -274,7 +274,7 @@ func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date":      "1405/09/01",
+		"start_date":       "1405/09/01",
 		"include_keywords": "افزایش سرمایه، مجمع",
 		"exclude_keywords": "لغو, توقف",
 	}); err != nil {
@@ -312,7 +312,6 @@ func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 		t.Fatalf("unexpected filtered messages: %#v", items)
 	}
 }
-
 
 func TestCollectorAppliesJalaliStartDateInclusivelyToTSETMCAndCodal(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

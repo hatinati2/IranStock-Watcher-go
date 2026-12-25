@@ -275,7 +275,6 @@ func (c *Collector) recordProviderAlert(ctx context.Context, key, title string, 
 	}
 }
 
-
 func (c *Collector) configuredStartDate(settings map[string]string) (time.Time, error) {
 	raw := strings.TrimSpace(settings["start_date"])
 	if raw == "" {

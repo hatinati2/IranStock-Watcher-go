@@ -11,22 +11,22 @@ import (
 )
 
 type calendarDayView struct {
-	Day       int
-	Text      string
-	URL       string
-	Empty     bool
-	Today     bool
-	Selected  bool
-	Friday    bool
+	Day      int
+	Text     string
+	URL      string
+	Empty    bool
+	Today    bool
+	Selected bool
+	Friday   bool
 }
 
 type settingsCalendarView struct {
-	Title      string
-	Weekdays   []string
-	Days       []calendarDayView
-	PrevURL    string
-	NextURL    string
-	StartDate  string
+	Title     string
+	Weekdays  []string
+	Days      []calendarDayView
+	PrevURL   string
+	NextURL   string
+	StartDate string
 }
 
 var jalaliWeekdays = []string{
@@ -50,10 +50,10 @@ func buildSettingsCalendar(basePath string, selected jalali.Date, year, month in
 		date := jalali.Date{Year: year, Month: month, Day: *day}
 		view.Days = append(view.Days, calendarDayView{
 			Day: *day, Text: jalali.PersianDigits(strconv.Itoa(*day)),
-			URL: calendarURL(basePath, date, year, month),
-			Today: *day == grid.TodayDay,
+			URL:      calendarURL(basePath, date, year, month),
+			Today:    *day == grid.TodayDay,
 			Selected: date == selected,
-			Friday: len(view.Days)%7 == 6,
+			Friday:   len(view.Days)%7 == 6,
 		})
 	}
 	if year > jalali.MinYear || (year == jalali.MinYear && month > 1) {
