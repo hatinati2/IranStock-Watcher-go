@@ -209,4 +209,4 @@ const dashboardScript = `(() => {
   refreshMessages();
   window.setInterval(refreshStatus, 5000);
   window.setInterval(refreshMessages, 10000);
-})()`;
+})()`
