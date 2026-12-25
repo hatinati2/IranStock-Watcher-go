@@ -55,6 +55,7 @@ func TestSendMessageClassifiesTelegramErrorsAndRetryAfter(t *testing.T) {
 		name      string
 		status    int
 		body      string
+		header    string
 		temporary bool
 		retry     time.Duration
 	}{
@@ -62,6 +63,12 @@ func TestSendMessageClassifiesTelegramErrorsAndRetryAfter(t *testing.T) {
 			name: "rate limited", status: http.StatusTooManyRequests,
 			body:      `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":31}}`,
 			temporary: true, retry: 31 * time.Second,
+		},
+		{
+			name: "rate limit header", status: http.StatusTooManyRequests,
+			body: `{"ok":false,"error_code":429,"description":"Too Many Requests"}`,
+			header: "19",
+			temporary: true, retry: 19 * time.Second,
 		},
 		{
 			name: "chat forbidden", status: http.StatusForbidden,
@@ -77,6 +84,9 @@ func TestSendMessageClassifiesTelegramErrorsAndRetryAfter(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if test.header != "" {
+					w.Header().Set("Retry-After", test.header)
+				}
 				w.WriteHeader(test.status)
 				_, _ = fmt.Fprint(w, test.body)
 			}))
@@ -247,4 +257,47 @@ func openTestStore(t *testing.T) *storage.Store {
 		_ = store.Close()
 	})
 	return store
+}
+
+
+func TestWorkerMarksForbiddenDestinationAsTerminalFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":403,"description":"bot is not an administrator"}`)
+	}))
+	defer server.Close()
+
+	ctx := context.Background()
+	store := openTestStore(t)
+	if err := store.SaveSettings(ctx, map[string]string{"telegram_token": testBotToken}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.EnqueueMessage(ctx, storage.Message{
+		Source: "codal", ExternalID: "forbidden-1", Symbol: "وبملت", Title: "گزارش",
+	}, []string{"telegram:@market_room"}); err != nil {
+		t.Fatal(err)
+	}
+
+	worker := NewWorker(store, NewClient(server.Client(), server.URL), nil)
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Failed != 1 || result.Retried != 0 {
+		t.Fatalf("forbidden destination should be terminal: %#v", result)
+	}
+	pending, sending, failed, err := store.DeliveryCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 || sending != 0 || failed != 1 {
+		t.Fatalf("unexpected terminal queue state: pending=%d sending=%d failed=%d", pending, sending, failed)
+	}
+	again, err := store.ClaimDueDeliveries(ctx, time.Now().Add(24*time.Hour), time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again) != 0 {
+		t.Fatalf("terminal failed delivery was claimed again: %#v", again)
+	}
 }
