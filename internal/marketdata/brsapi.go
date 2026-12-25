@@ -21,20 +21,20 @@ const (
 )
 
 type BrsAPIAnnouncement struct {
-	TracingNo   string \`json:"tracing_no"\`
-	Symbol      string \`json:"l18"\`
-	CompanyName string \`json:"l30"\`
-	Title       string \`json:"title"\`
-	PublishDate string \`json:"date_publish"\`
-	PublishTime string \`json:"time_publish"\`
-	URL         string \`json:"link"\`
+	TracingNo   string `json:"tracing_no"`
+	Symbol      string `json:"l18"`
+	CompanyName string `json:"l30"`
+	Title       string `json:"title"`
+	PublishDate string `json:"date_publish"`
+	PublishTime string `json:"time_publish"`
+	URL         string `json:"link"`
 }
 
 type BrsAPIAccount struct {
-	UsageToday      int \`json:"usage_today"\`
-	UsageTodayLimit int \`json:"usage_today_limit"\`
-	UsageFiveMin    int \`json:"usage_5min"\`
-	UsageFiveLimit  int \`json:"usage_5min_limit"\`
+	UsageToday      int `json:"usage_today"`
+	UsageTodayLimit int `json:"usage_today_limit"`
+	UsageFiveMin    int `json:"usage_5min"`
+	UsageFiveLimit  int `json:"usage_5min_limit"`
 }
 
 type BrsAPIPage struct {
@@ -47,13 +47,13 @@ type BrsAPIPage struct {
 }
 
 type brsAPIResponse struct {
-	Successful        bool                 \`json:"successful"\`
-	Status            string               \`json:"status"\`
-	CountAnnouncement int                  \`json:"count_announcement"\`
-	CountPages        int                  \`json:"count_page"\`
-	Page              int                  \`json:"page"\`
-	Data              []BrsAPIAnnouncement \`json:"data"\`
-	Account           BrsAPIAccount        \`json:"account"\`
+	Successful        bool                 `json:"successful"`
+	Status            string               `json:"status"`
+	CountAnnouncement int                  `json:"count_announcement"`
+	CountPages        int                  `json:"count_page"`
+	Page              int                  `json:"page"`
+	Data              []BrsAPIAnnouncement `json:"data"`
+	Account           BrsAPIAccount        `json:"account"`
 }
 
 type BrsAPIClient struct {
