@@ -32,7 +32,7 @@ func TestTelegramConnectionCheckVerifiesSavedTokenWithoutSendingMessage(t *testi
 	server := newTestServer(t, "/panel")
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"telegram_token": adminTestBotToken,
+		"telegram_token":             adminTestBotToken,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestTelegramConnectionCheckShowsRejectedToken(t *testing.T) {
 	server := newTestServer(t, "/panel")
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"telegram_token": adminTestBotToken,
+		"telegram_token":            adminTestBotToken,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,6 @@ func settingsCSRF(t *testing.T, server *Server, cookie *http.Cookie) string {
 	return csrfFromHTML(t, rec.Body.String())
 }
 
-
 func TestTelegramTestDestinationsMatchesPythonFallbackAndDeduplication(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -153,14 +152,14 @@ func TestTelegramTestDestinationsMatchesPythonFallbackAndDeduplication(t *testin
 			want: nil,
 		},
 		{
-			name: "personal chat only",
+			name:     "personal chat only",
 			settings: map[string]string{"telegram_chat_id": "12345"},
-			want: []string{"12345"},
+			want:     []string{"12345"},
 		},
 		{
 			name: "legacy channel without dedicated channels",
 			settings: map[string]string{
-				"telegram_chat_id": "12345", "telegram_channel_id": "-100legacy",
+				"telegram_chat_id": "12345", "telegram_channel_id":        "-100legacy",
 			},
 			want: []string{"12345", "-100legacy"},
 		},
@@ -228,10 +227,10 @@ func TestTelegramSendTestPostsExactMessageToEveryConfiguredDestination(t *testin
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
 		"telegram_token": adminTestBotToken,
-		"telegram_chat_id": "123456789",
+		"telegram_chat_id":           "123456789",
 		"telegram_channel_id": "-100legacy",
 		"telegram_tsetmc_channel_id": "@observer_room",
-		"telegram_codal_channel_id": "@codal_room",
+		"telegram_codal_channel_id":  "@codal_room",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -248,9 +247,9 @@ func TestTelegramSendTestPostsExactMessageToEveryConfiguredDestination(t *testin
 		t.Fatalf("send-test response=%d body=%s", response.Code, response.Body.String())
 	}
 	want := map[string]string{
-		"123456789": "✅ اتصال آزمایشی پنل وب دیده‌بان بورس برقرار شد.",
+		"123456789":      "✅ اتصال آزمایشی پنل وب دیده‌بان بورس برقرار شد.",
 		"@observer_room": "✅ اتصال آزمایشی پنل وب دیده‌بان بورس برقرار شد.",
-		"@codal_room": "✅ اتصال آزمایشی پنل وب دیده‌بان بورس برقرار شد.",
+		"@codal_room":    "✅ اتصال آزمایشی پنل وب دیده‌بان بورس برقرار شد.",
 	}
 	if fmt.Sprint(sent) != fmt.Sprint(want) {
 		t.Fatalf("sent destinations/messages = %#v, want %#v", sent, want)
@@ -268,9 +267,9 @@ func TestTelegramSendTestReportsMissingDestinationAndToken(t *testing.T) {
 	}{
 		{name: "missing destination", want: "Chat ID یا آیدی کانال وارد نشده است."},
 		{
-			name: "missing token",
+			name:     "missing token",
 			settings: map[string]string{"telegram_chat_id": "123456789"},
-			want: "توکن ربات وارد نشده است.",
+			want:     "توکن ربات وارد نشده است.",
 		},
 	}
 	for _, test := range tests {

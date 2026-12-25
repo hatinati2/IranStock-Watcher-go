@@ -52,7 +52,6 @@ func (s *Server) telegramTestPOST(w http.ResponseWriter, r *http.Request) {
 		"اتصال برقرار شد؛ توکن معتبر است: "+identity, "", http.StatusOK)
 }
 
-
 const telegramPanelTestMessage = "✅ اتصال آزمایشی پنل وب دیده‌بان بورس برقرار شد."
 
 // telegramTestDestinations matches Python destinations(settings): the personal
