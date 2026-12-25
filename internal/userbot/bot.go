@@ -24,18 +24,23 @@ type SymbolSearcher interface {
 }
 
 type Bot struct {
-	config Config
-	store  *Store
-	api    *API
-	search SymbolSearcher
-	logger *slog.Logger
+	config   Config
+	store    *Store
+	api      *API
+	search   SymbolSearcher
+	messages TSETMCMessageSource
+	logger   *slog.Logger
 }
 
 func NewBot(config Config, store *Store, api *API, search SymbolSearcher, logger *slog.Logger) *Bot {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Bot{config: config, store: store, api: api, search: search, logger: logger}
+	messageSource, _ := search.(TSETMCMessageSource)
+	return &Bot{
+		config: config, store: store, api: api, search: search,
+		messages: messageSource, logger: logger,
+	}
 }
 
 func (b *Bot) Prepare(ctx context.Context) (BotInfo, error) {
@@ -55,6 +60,17 @@ func (b *Bot) Prepare(ctx context.Context) (BotInfo, error) {
 func (b *Bot) Run(ctx context.Context) {
 	b.logger.Info("independent Telegram user bot started")
 	defer b.logger.Info("independent Telegram user bot stopped")
+
+	collectorDone := make(chan struct{})
+	if b.messages != nil {
+		go func() {
+			defer close(collectorDone)
+			b.runTSETMCCollector(ctx)
+		}()
+	} else {
+		close(collectorDone)
+	}
+	defer func() { <-collectorDone }()
 
 	offset := int64(0)
 	lastUpdateReceived := time.Now()

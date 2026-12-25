@@ -3,6 +3,7 @@ package userbot
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +42,20 @@ type SymbolCandidate struct {
 	Flow      string
 	ExpiresAt float64
 }
+
+type MarketMessage struct {
+	Source         string
+	ExternalID     string
+	InsCode        string
+	Symbol         string
+	Title          string
+	Body           string
+	PublishedAt    string
+	URL            string
+	PublishedEpoch *float64
+}
+
+const maxUserBotNotificationAge = 72 * time.Hour
 
 func OpenStore(ctx context.Context, path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
@@ -117,6 +132,20 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
 		"CREATE TABLE IF NOT EXISTS user_bot_updates (update_id INTEGER PRIMARY KEY, processed_at TEXT NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS user_bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS user_bot_messages (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL CHECK(source IN ('tsetmc','codal')), " +
+			"external_id TEXT NOT NULL, ins_code TEXT NOT NULL, symbol TEXT NOT NULL, title TEXT NOT NULL, " +
+			"body TEXT NOT NULL DEFAULT '', published_at TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', " +
+			"published_epoch REAL, created_at TEXT NOT NULL, UNIQUE(source,external_id))",
+		"CREATE TABLE IF NOT EXISTS user_bot_deliveries (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER NOT NULL, telegram_user_id INTEGER NOT NULL, " +
+			"status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sent','failed','skipped')), " +
+			"attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL DEFAULT 0, eligible_after REAL NOT NULL DEFAULT 0, " +
+			"last_error TEXT NOT NULL DEFAULT '', sent_at TEXT NOT NULL DEFAULT '', failed_at TEXT NOT NULL DEFAULT '', " +
+			"UNIQUE(message_id,telegram_user_id), FOREIGN KEY(message_id) REFERENCES user_bot_messages(id) ON DELETE CASCADE, " +
+			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_deliveries_pending ON user_bot_deliveries(status,next_attempt)",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_deliveries_sent_at ON user_bot_deliveries(sent_at)",
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -291,6 +320,291 @@ func (s *Store) UserSymbols(ctx context.Context, userID int64) ([]Symbol, error)
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+
+func (s *Store) SubscribedSymbols(ctx context.Context) ([]Symbol, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT ins_code,MIN(symbol) AS symbol,MIN(name) AS name FROM user_bot_symbols "+
+			"GROUP BY ins_code ORDER BY symbol COLLATE NOCASE",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("read user-bot subscribed symbols: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Symbol, 0)
+	for rows.Next() {
+		var item Symbol
+		if err := rows.Scan(&item.InsCode, &item.Symbol, &item.Name); err != nil {
+			return nil, fmt.Errorf("scan user-bot subscribed symbol: %w", err)
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) GetGlobalState(ctx context.Context, key string, destination any) (bool, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM user_bot_state WHERE key=?", key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read user-bot global state: %w", err)
+	}
+	if err := json.Unmarshal([]byte(raw), destination); err != nil {
+		return true, fmt.Errorf("decode user-bot global state %q: %w", key, err)
+	}
+	return true, nil
+}
+
+func (s *Store) SetGlobalState(ctx context.Context, key string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("encode user-bot global state %q: %w", key, err)
+	}
+	_, err = s.db.ExecContext(ctx,
+		"INSERT INTO user_bot_state(key,value) VALUES(?,?) "+
+			"ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+		key, string(raw),
+	)
+	if err != nil {
+		return fmt.Errorf("save user-bot global state %q: %w", key, err)
+	}
+	return nil
+}
+
+func (s *Store) ExistingMarketMessageIDs(ctx context.Context, source string, externalIDs []string) (map[string]struct{}, error) {
+	if source != "tsetmc" && source != "codal" {
+		return nil, errors.New("unsupported user-bot market message source")
+	}
+	values := make([]string, 0, len(externalIDs))
+	seen := make(map[string]struct{}, len(externalIDs))
+	for _, value := range externalIDs {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		values = append(values, value)
+	}
+	existing := make(map[string]struct{})
+	for offset := 0; offset < len(values); offset += 800 {
+		end := minInt(offset+800, len(values))
+		chunk := values[offset:end]
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, source)
+		for _, value := range chunk {
+			args = append(args, value)
+		}
+		rows, err := s.db.QueryContext(ctx,
+			"SELECT external_id FROM user_bot_messages WHERE source=? AND external_id IN ("+placeholders+")",
+			args...,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("query existing user-bot market message IDs: %w", err)
+		}
+		for rows.Next() {
+			var value string
+			if err := rows.Scan(&value); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("scan existing user-bot market message ID: %w", err)
+			}
+			existing[value] = struct{}{}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return existing, nil
+}
+
+func (s *Store) EnqueueMarketMessage(ctx context.Context, message MarketMessage) (bool, int, error) {
+	return s.EnqueueMarketMessageAt(ctx, message, time.Now())
+}
+
+func (s *Store) EnqueueMarketMessageAt(ctx context.Context, message MarketMessage, now time.Time) (bool, int, error) {
+	if message.Source != "tsetmc" && message.Source != "codal" {
+		return false, 0, errors.New("unsupported user-bot market message source")
+	}
+	message.ExternalID = strings.TrimSpace(message.ExternalID)
+	if message.ExternalID == "" || strings.TrimSpace(message.InsCode) == "" {
+		return false, 0, errors.New("user-bot market message identity is required")
+	}
+	now = now.UTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, 0, fmt.Errorf("begin user-bot market message enqueue: %w", err)
+	}
+	defer tx.Rollback()
+
+	var published any
+	var eventEpoch float64
+	if message.PublishedEpoch != nil {
+		eventEpoch = *message.PublishedEpoch
+		published = eventEpoch
+	}
+	inserted, err := tx.ExecContext(ctx,
+		"INSERT OR IGNORE INTO user_bot_messages("+
+			"source,external_id,ins_code,symbol,title,body,published_at,url,published_epoch,created_at) "+
+			"VALUES(?,?,?,?,?,?,?,?,?,?)",
+		message.Source, message.ExternalID, message.InsCode,
+		truncateUserValue(message.Symbol, 64), truncateUserValue(message.Title, 1000),
+		truncateUserValue(message.Body, 3000), truncateUserValue(message.PublishedAt, 64),
+		truncateUserValue(message.URL, 1000), published, now.Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return false, 0, fmt.Errorf("insert user-bot market message: %w", err)
+	}
+	affected, err := inserted.RowsAffected()
+	if err != nil {
+		return false, 0, fmt.Errorf("inspect user-bot market message insert: %w", err)
+	}
+	if affected != 1 {
+		if err := tx.Commit(); err != nil {
+			return false, 0, fmt.Errorf("commit duplicate user-bot market message: %w", err)
+		}
+		return false, 0, nil
+	}
+
+	nowEpoch := float64(now.UnixNano()) / float64(time.Second)
+	if message.PublishedEpoch == nil ||
+		eventEpoch < nowEpoch-maxUserBotNotificationAge.Seconds() ||
+		eventEpoch > nowEpoch+300 {
+		if err := tx.Commit(); err != nil {
+			return false, 0, fmt.Errorf("commit stale user-bot market message: %w", err)
+		}
+		return true, 0, nil
+	}
+
+	type subscriber struct {
+		userID    int64
+		createdAt string
+		addedAt   string
+	}
+	subscribers := make([]subscriber, 0)
+	if message.Source == "tsetmc" {
+		rows, err := tx.QueryContext(ctx,
+			"SELECT s.telegram_user_id,s.added_at,u.created_at "+
+				"FROM user_bot_symbols s JOIN user_bot_users u ON u.telegram_user_id=s.telegram_user_id "+
+				"WHERE s.ins_code=?",
+			message.InsCode,
+		)
+		if err != nil {
+			return false, 0, fmt.Errorf("find TSETMC message subscribers: %w", err)
+		}
+		for rows.Next() {
+			var item subscriber
+			if err := rows.Scan(&item.userID, &item.addedAt, &item.createdAt); err != nil {
+				_ = rows.Close()
+				return false, 0, fmt.Errorf("scan TSETMC message subscriber: %w", err)
+			}
+			subscribers = append(subscribers, item)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return false, 0, err
+		}
+		_ = rows.Close()
+	} else {
+		rows, err := tx.QueryContext(ctx,
+			"SELECT s.telegram_user_id,s.symbol,s.added_at,u.created_at "+
+				"FROM user_bot_symbols s JOIN user_bot_users u ON u.telegram_user_id=s.telegram_user_id",
+		)
+		if err != nil {
+			return false, 0, fmt.Errorf("find Codal message subscribers: %w", err)
+		}
+		symbolKey := normalizeUserBotSymbolKey(message.Symbol)
+		type newestSubscription struct {
+			subscriber
+			symbol string
+		}
+		latest := make(map[int64]newestSubscription)
+		for rows.Next() {
+			var item newestSubscription
+			if err := rows.Scan(&item.userID, &item.symbol, &item.addedAt, &item.createdAt); err != nil {
+				_ = rows.Close()
+				return false, 0, fmt.Errorf("scan Codal message subscriber: %w", err)
+			}
+			if normalizeUserBotSymbolKey(item.symbol) != symbolKey {
+				continue
+			}
+			current, exists := latest[item.userID]
+			if !exists || item.addedAt > current.addedAt {
+				latest[item.userID] = item
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return false, 0, err
+		}
+		_ = rows.Close()
+		for _, item := range latest {
+			subscribers = append(subscribers, item.subscriber)
+		}
+	}
+
+	queued := 0
+	for _, item := range subscribers {
+		createdAt, createdOK := parseUserBotStoreTime(item.createdAt)
+		addedAt, addedOK := parseUserBotStoreTime(item.addedAt)
+		if !createdOK || !addedOK {
+			continue
+		}
+		eligibleAfter := createdAt
+		if addedAt.After(eligibleAfter) {
+			eligibleAfter = addedAt
+		}
+		eligibleEpoch := float64(eligibleAfter.UnixNano()) / float64(time.Second)
+		if eventEpoch < eligibleEpoch {
+			continue
+		}
+		result, err := tx.ExecContext(ctx,
+			"INSERT OR IGNORE INTO user_bot_deliveries(message_id,telegram_user_id,status,eligible_after) "+
+				"VALUES((SELECT id FROM user_bot_messages WHERE source=? AND external_id=?),?,'pending',?)",
+			message.Source, message.ExternalID, item.userID, eligibleEpoch,
+		)
+		if err != nil {
+			return false, 0, fmt.Errorf("queue user-bot market notification: %w", err)
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return false, 0, err
+		}
+		queued += int(count)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, fmt.Errorf("commit user-bot market notification queue: %w", err)
+	}
+	return true, queued, nil
+}
+
+func parseUserBotStoreTime(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, false
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.999999"} {
+		if parsed, err := time.Parse(layout, raw); err == nil {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func normalizeUserBotSymbolKey(value string) string {
+	value = strings.NewReplacer(
+		"ي", "ی", "ى", "ی", "ك", "ک", "\u200c", "", "\u200d", "",
+	).Replace(value)
+	return strings.ToLower(strings.Join(strings.Fields(value), ""))
 }
 
 func (s *Store) CacheSymbolCandidates(ctx context.Context, userID int64, items []SymbolCandidate) error {

@@ -3,6 +3,8 @@ package marketdata
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,6 +91,8 @@ type TSETMCClient struct {
 	searchCacheEnabled bool
 	searchCacheMu      sync.Mutex
 	searchCache        map[string]userBotSearchCacheEntry
+	userBotRequestMu   sync.Mutex
+	nextUserBotRequest time.Time
 }
 
 type userBotSearchCacheEntry struct {
@@ -279,6 +283,186 @@ type SupervisorMessage struct {
 
 type tsetmcMessagesResponse struct {
 	Items []SupervisorMessage `json:"msg"`
+}
+
+
+type UserBotMarketMessage struct {
+	ID          StringValue
+	Alternative StringValue
+	LegacyID    StringValue
+	LegacyIDN   StringValue
+	Date        StringValue
+	Time        StringValue
+	Title       StringValue
+	Body        StringValue
+	raw         []byte
+}
+
+func (m *UserBotMarketMessage) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		ID          StringValue `json:"tseMsgIdn"`
+		Alternative StringValue `json:"msgId"`
+		LegacyID    StringValue `json:"id"`
+		LegacyIDN   StringValue `json:"idn"`
+		Date        StringValue `json:"dEven"`
+		DateAlt     StringValue `json:"date"`
+		Time        StringValue `json:"hEven"`
+		TimeAlt     StringValue `json:"time"`
+		Title       StringValue `json:"tseTitle"`
+		TitleAlt    StringValue `json:"title"`
+		Body        StringValue `json:"tseDesc"`
+		Content     StringValue `json:"content"`
+		Desc        StringValue `json:"desc"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	m.ID = wire.ID
+	m.Alternative = wire.Alternative
+	m.LegacyID = wire.LegacyID
+	m.LegacyIDN = wire.LegacyIDN
+	m.Date = wire.Date
+	if m.Date == "" {
+		m.Date = wire.DateAlt
+	}
+	m.Time = wire.Time
+	if m.Time == "" {
+		m.Time = wire.TimeAlt
+	}
+	m.Title = wire.Title
+	if m.Title == "" {
+		m.Title = wire.TitleAlt
+	}
+	m.Body = wire.Body
+	if m.Body == "" {
+		m.Body = wire.Content
+	}
+	if m.Body == "" {
+		m.Body = wire.Desc
+	}
+	m.raw = append(m.raw[:0], data...)
+	return nil
+}
+
+// ExternalID follows the standalone Python user-bot's ID preference and
+// deterministic JSON SHA-256 fallback for rows without a source ID.
+func (m UserBotMarketMessage) ExternalID() string {
+	for _, value := range []StringValue{m.ID, m.Alternative, m.LegacyID, m.LegacyIDN} {
+		if strings.TrimSpace(string(value)) != "" {
+			return strings.TrimSpace(string(value))
+		}
+	}
+	raw := m.raw
+	if len(raw) == 0 {
+		raw, _ = json.Marshal(map[string]string{
+			"dEven": string(m.Date), "hEven": string(m.Time),
+			"tseTitle": string(m.Title), "tseDesc": string(m.Body),
+		})
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err == nil && len(fields) > 0 {
+		canonical := make(map[string]json.RawMessage, len(fields))
+		for key, value := range fields {
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, value); err == nil {
+				canonical[key] = json.RawMessage(compact.Bytes())
+			} else {
+				canonical[key] = value
+			}
+		}
+		var payload bytes.Buffer
+		encoder := json.NewEncoder(&payload)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(canonical); err == nil {
+			raw = bytes.TrimSpace(payload.Bytes())
+		}
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func (c *TSETMCClient) waitUserBotRequestSlot(ctx context.Context) error {
+	c.userBotRequestMu.Lock()
+	now := time.Now()
+	wait := time.Duration(0)
+	if now.Before(c.nextUserBotRequest) {
+		wait = c.nextUserBotRequest.Sub(now)
+		c.nextUserBotRequest = c.nextUserBotRequest.Add(350 * time.Millisecond)
+	} else {
+		c.nextUserBotRequest = now.Add(350 * time.Millisecond)
+	}
+	c.userBotRequestMu.Unlock()
+
+	if wait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// MessagesByInsCode reads the per-instrument observer-message history used by
+// the independent personal-watchlist bot. Requests share a 350ms gate.
+func (c *TSETMCClient) MessagesByInsCode(ctx context.Context, insCode string) ([]UserBotMarketMessage, error) {
+	insCode = strings.TrimSpace(insCode)
+	if insCode == "" || len(insCode) > 64 {
+		return nil, errors.New("TSETMC instrument code is invalid")
+	}
+	for _, r := range insCode {
+		if r < '0' || r > '9' {
+			return nil, errors.New("TSETMC instrument code must be numeric")
+		}
+	}
+	requestCtx := ctx
+	cancel := func() {}
+	if _, ok := ctx.Deadline(); !ok {
+		requestCtx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	}
+	defer cancel()
+	if err := c.waitUserBotRequestSlot(requestCtx); err != nil {
+		return nil, err
+	}
+
+	endpoint := c.baseURL + "/Msg/GetMsgByInsCode/" + url.PathEscape(insCode)
+	var payload struct {
+		Items json.RawMessage `json:"msg"`
+	}
+	if err := getJSONWithHeaders(requestCtx, c.http, endpoint, &payload, map[string]string{
+		"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+		"Accept":     "application/json,text/plain,*/*",
+		"Referer":    "https://tsetmc.ir/",
+		"Origin":     "https://tsetmc.ir",
+	}); err != nil {
+		return nil, fmt.Errorf("TSETMC user-bot instrument messages: %w", err)
+	}
+	if len(payload.Items) == 0 {
+		return []UserBotMarketMessage{}, nil
+	}
+	if strings.TrimSpace(string(payload.Items)) == "null" {
+		return nil, errors.New("TSETMC user-bot message list is invalid")
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(payload.Items, &rows); err != nil {
+		return nil, fmt.Errorf("decode TSETMC user-bot message list: %w", err)
+	}
+	messages := make([]UserBotMarketMessage, 0, len(rows))
+	for _, row := range rows {
+		trimmed := bytes.TrimSpace(row)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			continue
+		}
+		var message UserBotMarketMessage
+		if err := json.Unmarshal(trimmed, &message); err != nil {
+			return nil, fmt.Errorf("decode TSETMC user-bot message row: %w", err)
+		}
+		messages = append(messages, message)
+	}
+	return messages, nil
 }
 
 func (c *TSETMCClient) MessagesByFlow(ctx context.Context, flow string, top int) ([]SupervisorMessage, error) {

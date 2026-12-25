@@ -2,6 +2,7 @@ package marketdata
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -311,4 +312,75 @@ func TestUserBotSearchCachesDefaultClientButNotInjectedClients(t *testing.T) {
 			t.Fatalf("injected client made %d requests, want two uncached requests", calls)
 		}
 	})
+}
+
+
+func TestUserBotMessagesByInsCodeDecodesAliasesAndSourceIDs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/Msg/GetMsgByInsCode/123456789" {
+			t.Fatalf("unexpected TSETMC path: %s", r.URL.Path)
+		}
+		if r.Header.Get("Referer") != "https://tsetmc.ir/" ||
+			r.Header.Get("Origin") != "https://tsetmc.ir" ||
+			r.Header.Get("Accept") != "application/json,text/plain,*/*" {
+			t.Fatalf("Python-compatible TSETMC headers missing: %#v", r.Header)
+		}
+		_, _ = fmt.Fprint(w, `{"msg":[
+			{"tseMsgIdn":268111,"dEven":20261225,"hEven":172724,"tseTitle":"توقف نماد فولاد","tseDesc":"به اطلاع می‌رساند..."},
+			{"msgId":"268112","date":"20261225","time":"173001","title":"بازگشایی نماد","content":"نماد بازگشایی شد"},
+			{"id":"268113","dEven":"20261225","hEven":"173100","title":"عنوان"}
+		]}`)
+	}))
+	defer server.Close()
+
+	client := NewTSETMCClient(server.Client(), server.URL+"/api")
+	messages, err := client.MessagesByInsCode(context.Background(), "123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 3 {
+		t.Fatalf("got %d messages, want 3", len(messages))
+	}
+	if messages[0].ExternalID() != "268111" || messages[0].Title != "توقف نماد فولاد" ||
+		messages[0].Body != "به اطلاع می‌رساند..." {
+		t.Fatalf("unexpected first message: %#v", messages[0])
+	}
+	if messages[1].ExternalID() != "268112" || messages[1].Body != "نماد بازگشایی شد" {
+		t.Fatalf("alternate Python field names were not decoded: %#v", messages[1])
+	}
+	if messages[2].ExternalID() != "268113" {
+		t.Fatalf("legacy id field was not used: %#v", messages[2])
+	}
+}
+
+func TestUserBotMessageFallbackIDIsStable(t *testing.T) {
+	const payload = `{"tseTitle":"عنوان","tseDesc":"متن","dEven":20261225,"hEven":172724}`
+	var first, second UserBotMarketMessage
+	if err := json.Unmarshal([]byte(payload), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(payload), &second); err != nil {
+		t.Fatal(err)
+	}
+	if first.ExternalID() == "" || first.ExternalID() != second.ExternalID() {
+		t.Fatalf("fallback IDs are not stable: %q and %q", first.ExternalID(), second.ExternalID())
+	}
+}
+
+func TestUserBotMessagesByInsCodeRejectsInvalidCodeAndNullList(t *testing.T) {
+	client := NewTSETMCClient(nil, "")
+	for _, code := range []string{"", "../", "123x", strings.Repeat("1", 65)} {
+		if _, err := client.MessagesByInsCode(context.Background(), code); err == nil {
+			t.Fatalf("invalid instrument code %q was accepted", code)
+		}
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"msg":null}`)
+	}))
+	defer server.Close()
+	client = NewTSETMCClient(server.Client(), server.URL)
+	if _, err := client.MessagesByInsCode(context.Background(), "123"); err == nil {
+		t.Fatal("null TSETMC message list should be rejected")
+	}
 }
