@@ -185,7 +185,8 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	if err != nil {
 		return nil, fmt.Errorf("encode Python-compatible environment: %w", err)
 	}
-	members[PanelEnvMember] = append(envBytes, '\n')
+	members[PanelEnvMember] = append(envBytes, '
+')
 
 	var uncompressedTotal int64
 	for _, data := range members {
@@ -216,7 +217,8 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	if err != nil {
 		return nil, fmt.Errorf("encode backup manifest: %w", err)
 	}
-	members[ManifestMember] = append(manifestBytes, '\n')
+	members[ManifestMember] = append(manifestBytes, '
+')
 
 	var output bytes.Buffer
 	zw := zip.NewWriter(&output)
@@ -318,8 +320,7 @@ func buildPythonPanelEnvironment(cfg Config) (map[string]string, error) {
 		"DB_PATH": managerPath, "TZ": tz, "USER_BOT_DB_PATH": userBotPath,
 	}
 	for key, value := range values {
-		if len(value) > 4096 || strings.ContainsAny(value, "
- ") {
+		if len(value) > 4096 || strings.ContainsAny(value, "\r\n\x00") {
 			return nil, backupError("مقدار " + key + " برای قالب بک‌آپ قابل ذخیره‌سازی امن نیست.")
 		}
 	}
