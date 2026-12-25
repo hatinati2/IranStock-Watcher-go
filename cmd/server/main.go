@@ -97,7 +97,11 @@ func main() {
 	alertWorker := managementalerts.New(database, nil, logger)
 
 	var workers sync.WaitGroup
-	workers.Add(2)
+	workers.Add(3)
+	go func() {
+		defer workers.Done()
+		api.RunBackupTelegram(ctx)
+	}()
 	go func() {
 		defer workers.Done()
 		deliveryWorker.Run(ctx)

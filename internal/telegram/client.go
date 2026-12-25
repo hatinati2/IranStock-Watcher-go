@@ -52,8 +52,15 @@ type Client struct {
 }
 
 func NewClient(client *http.Client, baseURL string) *Client {
+	return NewClientWithTimeout(client, baseURL, 15*time.Second)
+}
+
+func NewClientWithTimeout(client *http.Client, baseURL string, timeout time.Duration) *Client {
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		if timeout <= 0 {
+			timeout = 15 * time.Second
+		}
+		client = &http.Client{Timeout: timeout}
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {

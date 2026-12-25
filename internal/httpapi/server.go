@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/backuptelegram"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/compatbackup"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
@@ -34,6 +35,7 @@ type Server struct {
 	codal          *marketdata.CodalClient
 	brsapi         *marketdata.BrsAPIClient
 	telegramClient *telegram.Client
+	backupTelegram *backuptelegram.Manager
 	backupConfig   compatbackup.Config
 	monitor        MonitorControl
 }
@@ -72,6 +74,7 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 		codal:          marketdata.NewCodalClient(nil, ""),
 		brsapi:         marketdata.NewBrsAPIClient(nil, ""),
 		telegramClient: telegram.NewClient(nil, ""),
+		backupTelegram: backuptelegram.NewManager(store, backupConfig, telegram.NewClientWithTimeout(nil, "", 5*time.Minute), nil),
 	}
 
 	s.mux.HandleFunc("GET "+basePath+"/{$}", s.root)
@@ -85,6 +88,9 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("POST "+basePath+"/api-providers/test/brsapi", s.apiProvidersTestBrsAPIPOST)
 	s.mux.HandleFunc("GET "+basePath+"/api/jalali-calendar", s.jalaliCalendarGET)
 	s.mux.HandleFunc("GET "+basePath+"/backup", s.backupGET)
+	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/save", s.backupTelegramSavePOST)
+	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/test", s.backupTelegramTestPOST)
+	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/send-now", s.backupTelegramSendNowPOST)
 	s.mux.HandleFunc("GET "+basePath+"/backup/export", s.backupExportGET)
 	s.mux.HandleFunc("POST "+basePath+"/backup/import", s.backupImportPOST)
 	s.mux.HandleFunc("GET "+basePath+"/backup/restore-script", s.backupRestoreScriptGET)
@@ -264,4 +270,10 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func (s *Server) RunBackupTelegram(ctx context.Context) {
+	if s.backupTelegram != nil {
+		s.backupTelegram.Run(ctx)
+	}
 }
