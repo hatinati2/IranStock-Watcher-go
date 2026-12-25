@@ -538,7 +538,7 @@ func (c *Collector) collectCodalPreparedSymbol(
 	}
 	destinations := codalDestinations(settings, allowDelivery)
 	var cycleErrors []error
-	for i, watchItem := range items {
+	for _, watchItem := range items {
 		if ctx.Err() != nil {
 			return fetched, inserted, errors.Join(append(cycleErrors, ctx.Err())...)
 		}
