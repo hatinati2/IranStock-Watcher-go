@@ -175,7 +175,7 @@ func TestLoginDashboardAndLogout(t *testing.T) {
 		"username": {"admin"},
 		"password": {"correct password"},
 	}
-	post := httptest.NewRequest(http.MethodPost, loginURL, strings.NewReader(form.Encode()))
+	post := httptest.NewRequest(http.MethodPost, "/panel/login", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(initialCookie)
 	postResponse := httptest.NewRecorder()
@@ -289,7 +289,7 @@ func loginAsAdmin(t *testing.T, server *Server) *http.Cookie {
 	token := csrfFromHTML(t, rec.Body.String())
 	form := url.Values{"csrf": {token}, "username": {"admin"}, "password": {"correct password"}}
 
-	post := httptest.NewRequest(http.MethodPost, "/panel/login", strings.NewReader(form.Encode()))
+	post := httptest.NewRequest(http.MethodPost, loginURL, strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(cookie)
 	postRec := httptest.NewRecorder()
