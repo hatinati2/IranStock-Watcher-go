@@ -158,7 +158,6 @@ func TestCollectionClientInputValidation(t *testing.T) {
 	}
 }
 
-
 func TestCodalSearchIncludesPythonFiltersAndAcceptsStringTotal(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()

@@ -169,7 +169,6 @@ func TestBrsAPICodalProviderImportsWatchlistReportsAndStoresNoSecretInState(t *t
 	}
 }
 
-
 func TestCodalSearchProviderPaginatesAndResumesAcrossCycles(t *testing.T) {
 	const (
 		instrumentCode = "12345678901234567"
@@ -192,17 +191,17 @@ func TestCodalSearchProviderPaginatesAndResumesAcrossCycles(t *testing.T) {
 			for index := 0; index < pageSize; index++ {
 				id := (page-1)*pageSize + index + 1
 				letters = append(letters, map[string]any{
-					"TracingNo": strconv.Itoa(70000 + id),
-					"Symbol": "فولاد",
-					"Title": fmt.Sprintf("گزارش صفحه %d ردیف %d", page, index+1),
-					"CompanyName": "شرکت آزمایشی",
+					"TracingNo":       strconv.Itoa(70000 + id),
+					"Symbol":          "فولاد",
+					"Title":           fmt.Sprintf("گزارش صفحه %d ردیف %d", page, index+1),
+					"CompanyName":     "شرکت آزمایشی",
 					"PublishDateTime": "2026-12-25T10:00:00",
-					"Url": "https://www.codal.ir/report",
+					"Url":             "https://www.codal.ir/report",
 				})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"Total": strconv.Itoa(totalPages * pageSize),
-				"Page": page,
+				"Total":   strconv.Itoa(totalPages * pageSize),
+				"Page":    page,
 				"Letters": letters,
 			})
 		default:
@@ -223,8 +222,9 @@ func TestCodalSearchProviderPaginatesAndResumesAcrossCycles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date": "1405/09/01", "send_history": "1",
-		"codal_provider_order": "codal_search,brsapi_codal,tsetmc_prepared_symbol,tsetmc_prepared_global",
+		"start_date":             "1405/09/01",
+		"send_history":           "1",
+		"codal_provider_order":   "codal_search,brsapi_codal,tsetmc_prepared_symbol,tsetmc_prepared_global",
 		"codal_provider_enabled": "codal_search",
 	}); err != nil {
 		t.Fatal(err)
