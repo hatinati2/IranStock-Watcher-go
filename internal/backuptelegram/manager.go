@@ -408,7 +408,7 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 		}
 		epoch, valid := stateEpoch(next)
 		if !found || !valid || epoch == 0 {
-			nextEpoch := float64(now.Add(time.Duration(config.IntervalMinutes) * time.Minute).UnixNano()) / float64(time.Second)
+			nextEpoch := float64(completedAt.Add(time.Duration(config.IntervalMinutes) * time.Minute).UnixNano()) / float64(time.Second)
 			if err := m.store.SetState(ctx, nextRunStateKey, nextEpoch); err != nil {
 				m.logger.Warn("could not initialize full backup schedule", "error_type", fmt.Sprintf("%T", err))
 			}
@@ -428,14 +428,15 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 			return
 		}
 	}
-	size, err := m.sendBackup(ctx, config, now)
+	size, err := m.sendBackup(ctx, config)
+	completedAt := time.Now()
 	if err != nil {
 		safeError := strings.ReplaceAll(err.Error(), config.BotToken, "[redacted]")
 		safeError = truncateRunes(safeError, 500)
 		_ = m.store.SetState(ctx, lastErrorStateKey, safeError)
 		m.logger.Warn("scheduled full backup Telegram upload failed", "error_type", fmt.Sprintf("%T", err))
 	} else {
-		_ = m.store.SetState(ctx, lastSentStateKey, now.Local().Format("2006-01-02T15:04:05"))
+		_ = m.store.SetState(ctx, lastSentStateKey, completedAt.Local().Format("2006-01-02T15:04:05"))
 		_ = m.store.SetState(ctx, lastErrorStateKey, "")
 		_ = m.store.SetState(ctx, lastSizeStateKey, size)
 	}
@@ -447,7 +448,7 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 	}
 }
 
-func (m *Manager) sendBackup(ctx context.Context, config Config, now time.Time) (int64, error) {
+func (m *Manager) sendBackup(ctx context.Context, config Config) (int64, error) {
 	if config.BotToken == "" || config.ChannelID == "" {
 		return 0, errors.New("ابتدا توکن ربات اختصاصی بک‌آپ و شناسهٔ کانال را ذخیره کنید.")
 	}
@@ -458,10 +459,11 @@ func (m *Manager) sendBackup(ctx context.Context, config Config, now time.Time) 
 	if len(payload) > maxUploadBytes {
 		return int64(len(payload)), errors.New("حجم ZIP از سقف ۵۰ مگابایت ارسال فایل با Bot API تلگرام بیشتر است؛ بک‌آپ ساخته شد اما ارسال نشد.")
 	}
-	filename := "iranstock-full-backup-" + now.Local().Format("20060102-150405") + ".zip"
+	createdAt := time.Now()
+	filename := "iranstock-full-backup-" + createdAt.Local().Format("20060102-150405") + ".zip"
 	caption := fmt.Sprintf(
 		"🛡 بک‌آپ کامل پنل دیده‌بان بورس ایران\nزمان ساخت: %s\nحجم فایل: %.2f MB",
-		now.Local().Format("2006-01-02 15:04:05"),
+		createdAt.Local().Format("2006-01-02 15:04:05"),
 		float64(len(payload))/(1024*1024),
 	)
 	if _, err := m.client.SendDocument(ctx, config.BotToken, config.ChannelID, filename, payload, caption); err != nil {

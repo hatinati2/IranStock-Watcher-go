@@ -36,7 +36,7 @@ func TestBackupTelegramSavePersistsPrivateChannelAndNeverRendersToken(t *testing
 	page := httptest.NewRecorder()
 	server.Handler().ServeHTTP(page, pageRequest)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "-1001234567890") ||
-		!strings.Contains(page.Body.String(), "value="30"") || strings.Contains(page.Body.String(), backupAdminBotToken) {
+		!strings.Contains(page.Body.String(), `value="30"`) || strings.Contains(page.Body.String(), backupAdminBotToken) {
 		t.Fatalf("backup page does not safely render saved config: status=%d body=%s", page.Code, page.Body.String())
 	}
 }
