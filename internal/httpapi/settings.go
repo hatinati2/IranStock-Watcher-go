@@ -29,8 +29,8 @@ var settingsPage = template.Must(template.New("settings").Parse(`<!doctype html>
 <form method="post" action="{{.BasePath}}/settings"><input type="hidden" name="csrf" value="{{.CSRFToken}}">
 <section class="card"><h3>پایش بازار و کدال</h3><div class="grid">
 <div><label>تاریخ شروع پایش</label><input name="start_date" maxlength="40" value="{{index .Values "start_date"}}"></div>
-<div><label>فاصله بررسی بازار (ثانیه)</label><input type="number" min="5" max="86400" required name="poll_interval" value="{{index .Values "poll_interval"}}"></div>
-<div><label>فاصله بررسی کدال (ثانیه)</label><input type="number" min="5" max="86400" required name="codal_interval" value="{{index .Values "codal_interval"}}"></div></div>
+<div><label>فاصله بررسی بازار (ثانیه)</label><input type="number" min="15" max="86400" required name="poll_interval" value="{{index .Values "poll_interval"}}"></div>
+<div><label>فاصله بررسی کدال (ثانیه)</label><input type="number" min="60" max="86400" required name="codal_interval" value="{{index .Values "codal_interval"}}"></div></div>
 <div class="check"><input type="checkbox" name="codal_enabled" value="1" {{if eq (index .Values "codal_enabled") "1"}}checked{{end}}>پایش کدال فعال باشد</div>
 <div class="check"><input type="checkbox" name="send_history" value="1" {{if eq (index .Values "send_history") "1"}}checked{{end}}>ارسال سوابق مجاز باشد</div>
 <div class="grid"><div><label>کلمات کلیدی مجاز</label><textarea name="include_keywords">{{index .Values "include_keywords"}}</textarea></div><div><label>کلمات کلیدی مستثنا</label><textarea name="exclude_keywords">{{index .Values "exclude_keywords"}}</textarea></div></div></section>
@@ -67,12 +67,12 @@ func (s *Server) settingsPOST(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	poll, err := strconv.Atoi(strings.TrimSpace(r.FormValue("poll_interval")))
-	if err != nil || poll < 5 || poll > 86400 {
-		s.renderSettingsError(w, r, current, "فاصله بررسی بازار باید بین ۵ تا ۸۶۴۰۰ ثانیه باشد.")
+	if err != nil || poll < 15 || poll > 86400 {
+		s.renderSettingsError(w, r, current, "فاصله بررسی بازار باید بین ۱۵ تا ۸۶۴۰۰ ثانیه باشد.")
 		return
 	}
 	codal, err := strconv.Atoi(strings.TrimSpace(r.FormValue("codal_interval")))
-	if err != nil || codal < 5 || codal > 86400 {
+	if err != nil || codal < 60 || codal > 86400 {
 		s.renderSettingsError(w, r, current, "فاصله بررسی کدال باید بین ۵ تا ۸۶۴۰۰ ثانیه باشد.")
 		return
 	}

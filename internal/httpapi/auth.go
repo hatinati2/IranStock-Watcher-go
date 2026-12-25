@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hatinati2/IranStock-Watcher-go/internal/auth"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 )
 
 type AuthConfig struct {
@@ -98,11 +99,13 @@ type loginPageData struct {
 }
 
 type dashboardPageData struct {
-	Username      string
-	PendingCount  int
-	StorageStatus string
-	CSRFToken     string
-	BasePath      string
+	Username       string
+	PendingCount   int
+	StorageStatus  string
+	TSETMCStatus   string
+	CodalStatus    string
+	CSRFToken      string
+	BasePath       string
 }
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
@@ -167,8 +170,8 @@ footer{padding:20px;text-align:center;color:#8190a3;font-size:12px}
 <div class="grid">
 <section class="card"><h3>پایگاه داده</h3><div class="stat">فعال</div><p>{{.StorageStatus}}</p></section>
 <section class="card"><h3>پیام‌های در صف</h3><div class="stat">{{.PendingCount}}</div><p>تعداد مقصدهای منتظر ارسال از پایگاه داده Go</p></section>
-<section class="card"><h3>پایش TSETMC</h3><p>جمع‌آوری پیام‌های ناظر در مرحله بعدی توسعه فعال خواهد شد.</p></section>
-<section class="card"><h3>اطلاعیه‌های کدال</h3><p>اتصال منابع کدال و زنجیره API در مرحله بعدی توسعه پیاده‌سازی خواهد شد.</p></section>
+<section class="card"><h3>پایش پیام ناظر TSETMC</h3><p>{{.TSETMCStatus}}</p></section>
+<section class="card"><h3>پایش اطلاعیه‌های کدال</h3><p>{{.CodalStatus}}</p></section>
 </div>
 </main><footer>ارتباط پنل فقط HTTP است | نشست‌ها پس از راه‌اندازی مجدد سرویس منقضی می‌شوند.</footer>
 </body></html>`))
@@ -253,10 +256,17 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	} else {
 		pending = count
 	}
+	tsetmcStatus := "در انتظار نخستین چرخهٔ دریافت."
+	codalStatus := "در انتظار نخستین چرخهٔ دریافت."
+	if status, err := collectorStatus(s.store, r); err == nil {
+		tsetmcStatus = describeCollectorProvider(status.TSETMC)
+		codalStatus = describeCollectorProvider(status.Codal)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = dashboardPage.Execute(w, dashboardPageData{
 		Username: current.Username, PendingCount: pending, StorageStatus: storageStatus,
+		TSETMCStatus: tsetmcStatus, CodalStatus: codalStatus,
 		CSRFToken: current.CSRFToken, BasePath: s.basePath,
 	})
 }
@@ -267,4 +277,37 @@ func clientIP(r *http.Request) string {
 		return host
 	}
 	return r.RemoteAddr
+}
+
+func collectorStatus(store *storage.Store, r *http.Request) (collector.Status, error) {
+	if store == nil {
+		return collector.Status{}, errors.New("storage is not configured")
+	}
+	var status collector.Status
+	found, err := store.GetState(r.Context(), collector.StatusStateKey, &status)
+	if err != nil {
+		return collector.Status{}, err
+	}
+	if !found {
+		return collector.Status{}, errors.New("collector has not run yet")
+	}
+	return status, nil
+}
+
+func describeCollectorProvider(status collector.ProviderStatus) string {
+	if !status.Enabled {
+		return "غیرفعال است."
+	}
+	if status.LastSuccessAt.IsZero() {
+		if status.LastError != "" {
+			return "هنوز دریافت موفقی ثبت نشده؛ آخرین خطا: " + status.LastError
+		}
+		return "در انتظار نخستین چرخهٔ دریافت."
+	}
+	details := "آخرین موفقیت: " + status.LastSuccessAt.Format("2006-01-02 15:04:05") +
+		" | پیام جدید ذخیره‌شده: " + strconv.Itoa(status.LastInserted)
+	if status.LastError != "" {
+		details += " | خطا: " + status.LastError
+	}
+	return details
 }

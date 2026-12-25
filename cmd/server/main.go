@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/httpapi"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
@@ -72,6 +73,9 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	worker := collector.New(database, nil, logger)
+	go worker.Run(ctx)
 
 	serverErrors := make(chan error, 1)
 	go func() {
