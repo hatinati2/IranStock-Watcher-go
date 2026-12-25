@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -34,8 +35,7 @@ type passwordSpec struct {
 	derived    []byte
 }
 
-// HashPassword returns a Werkzeug-compatible PBKDF2-SHA256 hash. The encoded
-// format is intentionally compatible with check_password_hash in Flask apps.
+// HashPassword returns a Werkzeug-compatible PBKDF2-SHA256 hash.
 func HashPassword(password string) (string, error) {
 	if len(password) < 12 || len(password) > maxPasswordBytes {
 		return "", errors.New("password must be between 12 and 4096 bytes")
@@ -44,19 +44,18 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(saltBytes); err != nil {
 		return "", fmt.Errorf("generate password salt: %w", err)
 	}
-	salt := encodeRawURL(saltBytes)
+	salt := base64.RawURLEncoding.EncodeToString(saltBytes)
 	derived := pbkdf2([]byte(password), []byte(salt), defaultPBKDF2Iterations, 32, sha256.New)
 	return fmt.Sprintf("pbkdf2:sha256:%d$%s$%s", defaultPBKDF2Iterations, salt, hex.EncodeToString(derived)), nil
 }
 
-// ValidatePasswordHash checks whether an encoded Werkzeug-style password hash
-// is supported and has safe work parameters before the HTTP server starts.
+// ValidatePasswordHash checks the method and computational parameters before startup.
 func ValidatePasswordHash(encoded string) error {
 	_, err := parsePasswordHash(encoded)
 	return err
 }
 
-// VerifyPasswordHash supports Werkzeug PBKDF2 and scrypt formats.
+// VerifyPasswordHash supports Werkzeug PBKDF2 and scrypt encodings.
 func VerifyPasswordHash(encoded, password string) bool {
 	if len(password) > maxPasswordBytes {
 		return false
@@ -124,7 +123,6 @@ func parsePasswordHash(encoded string) (passwordSpec, error) {
 			n > 1<<20 || r < 1 || r > 32 || p < 1 || p > 16 {
 			return passwordSpec{}, errors.New("scrypt parameters are invalid")
 		}
-		// Bound scrypt's main memory allocation to 256 MiB.
 		memoryBytes := uint64(128) * uint64(n) * uint64(r)
 		if memoryBytes > 256<<20 || memoryBytes*uint64(p) > 1<<30 {
 			return passwordSpec{}, errors.New("scrypt parameters require too much memory")

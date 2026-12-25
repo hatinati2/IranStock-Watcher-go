@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,9 +15,12 @@ import (
 const serviceName = "iranstock-watcher-go"
 
 type Server struct {
-	mux      *http.ServeMux
-	basePath string
-	store    *storage.Store
+	mux          *http.ServeMux
+	basePath     string
+	store        *storage.Store
+	authConfig   AuthConfig
+	sessions     *sessionStore
+	loginLimiter *loginLimiter
 }
 
 type response struct {
@@ -27,19 +31,28 @@ type response struct {
 	Message   string `json:"message,omitempty"`
 }
 
-func New(configuredPath string, store *storage.Store) (*Server, error) {
+func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*Server, error) {
 	basePath, err := normalizeBasePath(configuredPath)
 	if err != nil {
 		return nil, err
 	}
+	if err := validateAuthConfig(authConfig); err != nil {
+		return nil, err
+	}
 
 	s := &Server{
-		mux:      http.NewServeMux(),
-		basePath: basePath,
-		store:    store,
+		mux:          http.NewServeMux(),
+		basePath:     basePath,
+		store:        store,
+		authConfig:   authConfig,
+		sessions:     newSessionStore([]byte(authConfig.SessionSecret), basePath),
+		loginLimiter: newLoginLimiter(),
 	}
 
 	s.mux.HandleFunc("GET "+basePath+"/{$}", s.root)
+	s.mux.HandleFunc("GET "+basePath+"/login", s.loginGET)
+	s.mux.HandleFunc("POST "+basePath+"/login", s.loginPOST)
+	s.mux.HandleFunc("POST "+basePath+"/logout", s.logoutPOST)
 	s.mux.HandleFunc("GET "+basePath+"/healthz", s.health)
 	s.mux.HandleFunc("GET "+basePath+"/readyz", s.ready)
 	s.mux.HandleFunc("GET "+basePath+"/api/v1/info", s.info)
@@ -80,8 +93,6 @@ func normalizeBasePath(value string) (string, error) {
 
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// WebSocket is an HTTP Upgrade mechanism, but it is explicitly outside
-		// this project's transport policy.
 		if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
 			writeJSON(w, http.StatusUpgradeRequired, response{
 				Service: serviceName,
@@ -92,42 +103,44 @@ func (s *Server) Handler() http.Handler {
 		}
 
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'")
 
 		if r.URL.Path == s.basePath {
 			http.Redirect(w, r, s.basePath+"/", http.StatusPermanentRedirect)
 			return
 		}
 
+		if r.Method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "درخواست نامعتبر یا بیش از اندازه بزرگ است.", http.StatusBadRequest)
+				return
+			}
+			current, ok := s.sessions.load(r)
+			supplied := r.FormValue("csrf")
+			if supplied == "" {
+				supplied = r.Header.Get("X-CSRF-Token")
+			}
+			if !ok || supplied == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(current.CSRFToken)) != 1 {
+				http.Error(w, "درخواست معتبر نیست؛ صفحه را تازه‌سازی کنید.", http.StatusBadRequest)
+				return
+			}
+		}
+
 		s.mux.ServeHTTP(w, r)
 	})
 }
 
-func (s *Server) root(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`<!doctype html>
-<html lang="fa" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>دیده‌بان بورس ایران</title>
-<style>
-:root{color-scheme:light}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f5f8;color:#182230;font-family:Tahoma,Arial,sans-serif}
-main{width:min(560px,calc(100% - 40px));box-sizing:border-box;padding:32px;border:1px solid #e1e6ed;border-radius:16px;background:white;box-shadow:0 12px 36px #172b4d12}
-h1{font-size:24px;margin:0 0 14px}p{line-height:2;color:#566273}.status{display:inline-block;padding:6px 12px;border-radius:999px;background:#e8f7ee;color:#17663a;font-size:13px}
-small{color:#7a8492}
-</style>
-</head>
-<body>
-<main>
-<span class="status">سرویس HTTP فعال است</span>
-<h1>دیده‌بان بورس ایران</h1>
-<p>زیرساخت نسخه Go و پایگاه داده محلی با موفقیت راه‌اندازی شده‌اند. رابط کامل پنل مدیریتی و قابلیت‌های پایش بازار هنوز در دست توسعه هستند.</p>
-<small>ارتباط این سرویس فقط از طریق HTTP انجام می‌شود.</small>
-</main>
-</body>
-</html>`))
+func (s *Server) root(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.sessions.load(r)
+	if !ok || !current.Authenticated {
+		http.Redirect(w, r, s.basePath+"/login", http.StatusSeeOther)
+		return
+	}
+	s.dashboard(w, r)
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {

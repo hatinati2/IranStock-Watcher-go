@@ -49,9 +49,14 @@ func main() {
 		}
 	}()
 
-	api, err := httpapi.New(panelPath, database)
+	authConfig := httpapi.AuthConfig{
+		AdminUser:         os.Getenv("ADMIN_USER"),
+		AdminPasswordHash: os.Getenv("ADMIN_PASSWORD_HASH"),
+		SessionSecret:     os.Getenv("SESSION_SECRET"),
+	}
+	api, err := httpapi.New(panelPath, database, authConfig)
 	if err != nil {
-		logger.Error("invalid panel configuration", "error", err)
+		logger.Error("invalid panel authentication configuration", "error", err)
 		os.Exit(1)
 	}
 

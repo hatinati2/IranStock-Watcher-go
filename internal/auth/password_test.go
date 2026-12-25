@@ -1,8 +1,11 @@
 package auth
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/scrypt"
 )
 
 func TestHashPasswordProducesVerifiableWerkzeugFormat(t *testing.T) {
@@ -25,11 +28,32 @@ func TestHashPasswordProducesVerifiableWerkzeugFormat(t *testing.T) {
 }
 
 func TestVerifyWerkzeugPBKDF2SHA256Fixture(t *testing.T) {
-	// Fixture derived using the same PBKDF2-HMAC-SHA256 encoding used by Werkzeug.
 	encoded := "pbkdf2:sha256:1000$c2FsdC1mb3ItdGVzdA$" +
-		"7e0f7d8f4eb9dca0c14b7080ec8dfb9a5c08b3f6d5f8c7c28c2d6c786d5c3a9d"
+		"ea2a46a40bae1934b62177e39d7ed83612f46b20d01b0e4c4552fc0fee95455e"
 	if err := ValidatePasswordHash(encoded); err != nil {
 		t.Fatalf("fixture should parse: %v", err)
+	}
+	if !VerifyPasswordHash(encoded, "correct password") {
+		t.Fatal("Werkzeug-compatible PBKDF2 fixture did not verify")
+	}
+}
+
+func TestVerifyWerkzeugScryptFixture(t *testing.T) {
+	const password = "scrypt fixture password"
+	const salt = "test-salt"
+	derived, err := scrypt.Key([]byte(password), []byte(salt), 1<<14, 8, 1, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := "scrypt:16384:8:1$" + salt + "$" + hex.EncodeToString(derived)
+	if err := ValidatePasswordHash(encoded); err != nil {
+		t.Fatalf("scrypt hash should parse: %v", err)
+	}
+	if !VerifyPasswordHash(encoded, password) {
+		t.Fatal("valid scrypt hash did not verify")
+	}
+	if VerifyPasswordHash(encoded, "wrong password") {
+		t.Fatal("wrong scrypt password unexpectedly verified")
 	}
 }
 
