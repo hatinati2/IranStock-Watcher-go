@@ -41,9 +41,9 @@ func TestSettingsStateAndWatchlistSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"poll_interval": "90",
+		"poll_interval":    "90",
 		"telegram_chat_id": "123456",
-		"unknown_key": "must-not-be-persisted",
+		"unknown_key":      "must-not-be-persisted",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -52,9 +52,9 @@ func TestSettingsStateAndWatchlistSurviveReopen(t *testing.T) {
 	}
 	added, err := store.AddWatchItem(ctx, WatchItem{
 		InstrumentCode: "123456789",
-		Symbol: "فولاد",
-		Name: "فولاد مبارکه",
-		Flow: "1",
+		Symbol:         "فولاد",
+		Name:           "فولاد مبارکه",
+		Flow:           "1",
 	})
 	if err != nil || !added {
 		t.Fatalf("AddWatchItem = (%v, %v), want (true, nil)", added, err)
@@ -102,11 +102,11 @@ func TestMessageEnqueueIsIdempotentAndTracksDeliveries(t *testing.T) {
 	defer store.Close()
 
 	message := Message{
-		Source: "tsetmc",
-		ExternalID: "notice-1",
-		Symbol: "فملی",
-		Title: "پیام ناظر",
-		Body: "متن اطلاعیه",
+		Source:      "tsetmc",
+		ExternalID:  "notice-1",
+		Symbol:      "فملی",
+		Title:       "پیام ناظر",
+		Body:        "متن اطلاعیه",
 		PublishedAt: "1405/09/20",
 	}
 	id, inserted, err := store.EnqueueMessage(ctx, message, []string{"12345", "@observer"})

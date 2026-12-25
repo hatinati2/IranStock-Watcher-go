@@ -46,22 +46,22 @@ type Message struct {
 }
 
 var defaultSettings = map[string]string{
-	"start_date": "",
-	"poll_interval": "45",
-	"codal_interval": "120",
-	"codal_enabled": "1",
-	"send_history": "1",
-	"include_keywords": "",
-	"exclude_keywords": "",
-	"telegram_token": "",
-	"telegram_chat_id": "",
-	"telegram_channel_id": "",
+	"start_date":                 "",
+	"poll_interval":              "45",
+	"codal_interval":             "120",
+	"codal_enabled":              "1",
+	"send_history":               "1",
+	"include_keywords":           "",
+	"exclude_keywords":           "",
+	"telegram_token":             "",
+	"telegram_chat_id":           "",
+	"telegram_channel_id":        "",
 	"telegram_tsetmc_channel_id": "",
-	"telegram_codal_channel_id": "",
-	"telegram_proxy": "",
-	"telegram_proxy_pool": "",
-	"telegram_api_id": "",
-	"telegram_api_hash": "",
+	"telegram_codal_channel_id":  "",
+	"telegram_proxy":             "",
+	"telegram_proxy_pool":        "",
+	"telegram_api_id":            "",
+	"telegram_api_hash":          "",
 }
 
 // Open creates or opens a manager database at path. It refuses to follow a
