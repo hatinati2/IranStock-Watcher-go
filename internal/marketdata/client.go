@@ -358,17 +358,10 @@ func (m UserBotMarketMessage) ExternalID() string {
 			"tseTitle": string(m.Title), "tseDesc": string(m.Body),
 		})
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err == nil && len(fields) > 0 {
-		canonical := make(map[string]json.RawMessage, len(fields))
-		for key, value := range fields {
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, value); err == nil {
-				canonical[key] = json.RawMessage(compact.Bytes())
-			} else {
-				canonical[key] = value
-			}
-		}
+	var canonical any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&canonical); err == nil {
 		var payload bytes.Buffer
 		encoder := json.NewEncoder(&payload)
 		encoder.SetEscapeHTML(false)

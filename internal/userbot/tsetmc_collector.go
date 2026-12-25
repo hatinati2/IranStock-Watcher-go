@@ -63,6 +63,10 @@ func NewTSETMCCollector(store *Store, source TSETMCMessageSource, logger *slog.L
 func (c *TSETMCCollector) Poll(ctx context.Context) TSETMCCollectionSummary {
 	started := time.Now()
 	summary := TSETMCCollectionSummary{}
+	if ctx.Err() != nil {
+		summary.Duration = time.Since(started)
+		return summary
+	}
 	if c.store == nil || c.source == nil {
 		summary.Errors = 1
 		return summary

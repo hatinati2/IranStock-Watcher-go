@@ -383,3 +383,21 @@ func TestUserBotMessagesByInsCodeRejectsInvalidCodeAndNullList(t *testing.T) {
 		t.Fatal("null TSETMC message list should be rejected")
 	}
 }
+
+func TestUserBotMessageFallbackIDNormalizesParsedJSONLikePython(t *testing.T) {
+	payloads := []string{
+		`{"tseTitle":"فولاد","tseDesc":"توقف نماد","dEven":20261225,"hEven":172724}`,
+		`{ "hEven" : 172724, "tseDesc" : "\u062a\u0648\u0642\u0641 \u0646\u0645\u0627\u062f", "dEven":20261225, "tseTitle":"\u0641\u0648\u0644\u0627\u062f" }`,
+	}
+	ids := make([]string, 0, len(payloads))
+	for _, payload := range payloads {
+		var message UserBotMarketMessage
+		if err := json.Unmarshal([]byte(payload), &message); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, message.ExternalID())
+	}
+	if ids[0] != ids[1] {
+		t.Fatalf("equivalent decoded JSON produced different fallback IDs: %q and %q", ids[0], ids[1])
+	}
+}
