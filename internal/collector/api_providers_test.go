@@ -82,8 +82,10 @@ func TestCodalProviderFallsBackFromPerSymbolToGlobalPreparedFeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(messages) != 1 || messages[0].ExternalID != "12345678901234567:90001" ||
+	if len(messages) != 1 || messages[0].ExternalID != "90001" ||
 		messages[0].Title != "گزارش آمادهٔ عمومی" ||
+		messages[0].Body != "فولاد مبارکه" ||
+		messages[0].URL != "https://www.codal.ir/" ||
 		messages[0].PublishedAt != "۱۴۰۵/۱۰/۰۴ ۰۹:۳۰:۰۰" {
 		t.Fatalf("unexpected messages after provider fallback: %#v", messages)
 	}
@@ -158,7 +160,7 @@ func TestBrsAPICodalProviderImportsWatchlistReportsAndStoresNoSecretInState(t *t
 		t.Fatal(err)
 	}
 	if len(messages) != 1 || messages[0].Title != "اطلاعیه از BrsApi" ||
-		messages[0].ExternalID != "12345678901234567:77001" ||
+		messages[0].ExternalID != "77001" ||
 		messages[0].PublishedAt != "۱۴۰۵/۰۹/۲۵ ۱۲:۳۰:۰۰" {
 		t.Fatalf("unexpected BrsApi market messages: %#v", messages)
 	}
@@ -343,3 +345,36 @@ func TestCodalLetterPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestPreparedCodalExternalIDMatchesPythonStoreCodal(t *testing.T) {
+	withTracing := marketdata.CodalPreparedItem{
+		TracingNo: marketdata.StringValue("90001"),
+		ID: marketdata.StringValue("901"),
+		MainTableRowID: marketdata.StringValue("778899"),
+		Symbol: "فولاد",
+	}
+	if got := codalExternalID(withTracing); got != "90001" {
+		t.Fatalf("prepared Codal external ID = %q, want raw tracing number", got)
+	}
+
+	withoutTracing := marketdata.CodalPreparedItem{
+		ID: marketdata.StringValue("901"),
+		MainTableRowID: marketdata.StringValue("778899"),
+		Symbol: "فولاد",
+		Title: "عنوان گزارش",
+		PublishDateTimeGregorian: "2026-12-25T09:30:00",
+		PublishDate: "",
+		URL: "/report",
+	}
+	want := fmt.Sprintf("%x", sha1.Sum([]byte("فولاد|عنوان گزارش||/report")))
+	if got := codalExternalID(withoutTracing); got != want {
+		t.Fatalf("prepared fallback ID = %q, want Python SHA-1 %q", got, want)
+	}
+	if got := codalBody(marketdata.CodalPreparedItem{
+		Name: "شرکت نمونه", TracingNo: "90001",
+		MainTableRowID: "778899", HasPDFReport: "1",
+	}); got != "شرکت نمونه" {
+		t.Fatalf("prepared Codal body = %q, want company name only", got)
+	}
+}
+

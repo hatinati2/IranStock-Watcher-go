@@ -722,13 +722,7 @@ func (c *Collector) saveDirectCodalCandidates(
 		}
 		symbol := strings.TrimSpace(filing.Symbol)
 		body := strings.TrimSpace(filing.CompanyName)
-		link := strings.TrimSpace(filing.URL)
-		if link != "" && !strings.HasPrefix(link, "http") {
-			link = "https://www.codal.ir/" + strings.TrimLeft(link, "/")
-		}
-		if link == "" {
-			link = "https://www.codal.ir/"
-		}
+		link := normalizedCodalURL(filing.URL)
 		wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
 			Source: "codal", ExternalID: candidate.ExternalID, Symbol: symbol,
 			Title: title, Body: body, PublishedAt: jalali.FormatCodalDateTime(publishedAt), URL: link,
@@ -851,7 +845,7 @@ func (c *Collector) collectBrsAPICodal(
 	process := func(page marketdata.BrsAPIPage) error {
 		fetched += len(page.Data)
 		for _, report := range page.Data {
-			if strings.TrimSpace(report.TracingNo) == "" || strings.TrimSpace(report.Title) == "" {
+			if strings.TrimSpace(report.TracingNo) == "" {
 				continue
 			}
 			instrument, ok := watchSymbols[marketdata.NormalizePersian(report.Symbol)]
@@ -866,11 +860,12 @@ func (c *Collector) collectBrsAPICodal(
 			if !validDate || published.Before(startDate) {
 				continue
 			}
-			externalID := instrument.InstrumentCode + ":" + strings.TrimSpace(report.TracingNo)
+			externalID := strings.TrimSpace(report.TracingNo)
+			title := firstNonEmpty(strings.TrimSpace(report.Title), "اطلاعیه جدید کدال")
 			message := storage.Message{
 				Source: "codal", ExternalID: externalID, Symbol: instrument.Symbol,
-				Title: strings.TrimSpace(report.Title), Body: strings.TrimSpace(report.CompanyName),
-				PublishedAt: jalali.FormatCodalDateTime(publishedAt), URL: strings.TrimSpace(report.URL),
+				Title: title, Body: strings.TrimSpace(report.CompanyName),
+				PublishedAt: jalali.FormatCodalDateTime(publishedAt), URL: normalizedCodalURL(report.URL),
 			}
 			wasInserted, enqueueErr := c.saveMessage(
 				ctx, message, destinations, allowDelivery, allowBackfill,
@@ -949,23 +944,20 @@ func preparedCodalMessage(
 	watchItem storage.WatchItem,
 	startDate time.Time,
 ) (storage.Message, bool) {
-	title := strings.TrimSpace(filing.Title)
-	if title == "" {
+	symbol := strings.TrimSpace(filing.Symbol)
+	if symbol == "" || marketdata.NormalizePersian(symbol) != marketdata.NormalizePersian(watchItem.Symbol) {
 		return storage.Message{}, false
 	}
-	publishedAt := firstNonEmpty(
-		strings.TrimSpace(filing.PublishDateTimeGregorian),
-		strings.TrimSpace(filing.SentDateTimeGregorian),
-		string(filing.PublishDateTimeDEven),
-	)
+	title := firstNonEmpty(strings.TrimSpace(filing.Title), "اطلاعیه جدید کدال")
+	publishedAt := preparedCodalPublishedAt(filing)
 	published, validDate := jalali.ParsePublishedDate(publishedAt)
 	if !validDate || published.Before(startDate) {
 		return storage.Message{}, false
 	}
 	return storage.Message{
-		Source: "codal", ExternalID: codalExternalID(filing, watchItem),
-		Symbol: firstNonEmpty(strings.TrimSpace(filing.Symbol), watchItem.Symbol),
-		Title:  title, Body: codalBody(filing), PublishedAt: jalali.FormatCodalDateTime(publishedAt),
+		Source: "codal", ExternalID: codalExternalID(filing),
+		Symbol: symbol, Title: title, Body: codalBody(filing),
+		PublishedAt: jalali.FormatCodalDateTime(publishedAt), URL: normalizedCodalURL(filing.URL),
 	}, true
 }
 
@@ -1028,36 +1020,49 @@ func telegramDestinations(settings map[string]string, source string) []string {
 	return []string{"telegram:" + target}
 }
 
-func codalExternalID(filing marketdata.CodalPreparedItem, watchItem storage.WatchItem) string {
-	for _, value := range []string{
-		string(filing.TracingNo),
-		string(filing.ID),
-		string(filing.MainTableRowID),
-	} {
-		value = strings.TrimSpace(value)
-		if value != "" && value != "0" {
-			return watchItem.InstrumentCode + ":" + value
-		}
+func preparedCodalPublishedAt(filing marketdata.CodalPreparedItem) string {
+	return firstNonEmpty(
+		filing.PublishDate,
+		filing.SentDate,
+		filing.PublishDateTimeGregorian,
+		filing.SentDateTimeGregorian,
+		string(filing.Published),
+		string(filing.Sent),
+	)
+}
+
+// Codal's Python store_codal uses only TracingNo/tracing_no. Its fallback
+// SHA-1 is Symbol|Title|PublishDateTime/SentDateTime|Url, with no InsCode prefix.
+func codalExternalID(filing marketdata.CodalPreparedItem) string {
+	tracing := firstNonEmpty(string(filing.TracingNo), string(filing.TracingNoSnake))
+	if tracing != "" {
+		return tracing
 	}
-	return stableID(watchItem.InstrumentCode, filing.Symbol, filing.Title,
-		string(filing.PublishDateTimeDEven), filing.PublishDateTimeGregorian)
+	material := strings.Join([]string{
+		strings.TrimSpace(filing.Symbol),
+		filing.Title,
+		firstNonEmpty(filing.PublishDate, filing.SentDate),
+		filing.URL,
+	}, "|")
+	digest := sha1.Sum([]byte(material))
+	return hex.EncodeToString(digest[:])
 }
 
 func codalBody(filing marketdata.CodalPreparedItem) string {
-	parts := make([]string, 0, 4)
-	if name := strings.TrimSpace(filing.Name); name != "" {
-		parts = append(parts, name)
+	return strings.TrimSpace(firstNonEmpty(
+		filing.CompanyName, filing.Company, filing.Name, filing.L30,
+	))
+}
+
+func normalizedCodalURL(value string) string {
+	link := strings.TrimSpace(value)
+	if link != "" && !strings.HasPrefix(link, "http") {
+		link = "https://www.codal.ir/" + strings.TrimLeft(link, "/")
 	}
-	if tracing := strings.TrimSpace(string(filing.TracingNo)); tracing != "" {
-		parts = append(parts, "کد پیگیری: "+tracing)
+	if link == "" {
+		return "https://www.codal.ir/"
 	}
-	if string(filing.MainTableRowID) != "" && string(filing.MainTableRowID) != "0" {
-		parts = append(parts, "شناسه گزارش: "+string(filing.MainTableRowID))
-	}
-	if string(filing.HasPDFReport) == "1" {
-		parts = append(parts, "فایل PDF موجود است")
-	}
-	return strings.Join(parts, " | ")
+	return link
 }
 
 func combineDateTime(dateValue, timeValue string) string {

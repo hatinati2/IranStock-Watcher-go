@@ -191,15 +191,24 @@ type CodalPreparedItem struct {
 	ID                       StringValue `json:"id"`
 	Symbol                   string      `json:"symbol"`
 	Name                     string      `json:"name"`
+	CompanyName              string      `json:"CompanyName"`
+	Company                  string      `json:"company"`
+	L30                      string      `json:"l30"`
 	Title                    string      `json:"title"`
+	PublishDate              string      `json:"PublishDateTime"`
+	SentDate                 string      `json:"SentDateTime"`
 	SentDateTimeGregorian    string      `json:"sentDateTime_Gregorian"`
 	PublishDateTimeGregorian string      `json:"publishDateTime_Gregorian"`
+	Published                StringValue `json:"published"`
+	Sent                     StringValue `json:"sent"`
 	PublishDateTimeDEven     StringValue `json:"publishDateTime_DEven"`
+	URL                      string      `json:"Url"`
 	MainTableRowID           StringValue `json:"mainTableRowID"`
 	HasHTMLReport            StringValue `json:"hasHtmlReport"`
 	HasPDFReport             StringValue `json:"hasPDFReport"`
 	HasExcelReport           StringValue `json:"hasExcelReport"`
 	TracingNo                StringValue `json:"tracingNo"`
+	TracingNoSnake           StringValue `json:"tracing_no"`
 }
 
 type codalPreparedResponse struct {
