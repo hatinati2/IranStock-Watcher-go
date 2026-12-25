@@ -100,13 +100,15 @@ type loginPageData struct {
 }
 
 type dashboardPageData struct {
-	Username      string
-	PendingCount  int
-	StorageStatus string
-	TSETMCStatus  string
-	CodalStatus   string
-	CSRFToken     string
-	BasePath      string
+	Username       string
+	PendingCount   int
+	StorageStatus  string
+	TSETMCStatus   string
+	CodalStatus    string
+	CSRFToken      string
+	BasePath       string
+	MonitorRunning bool
+	MonitorNotice  string
 }
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
@@ -150,30 +152,51 @@ var dashboardPage = template.Must(template.New("dashboard").Parse(`<!doctype htm
 <title>داشبورد | دیده‌بان بورس ایران</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#17263d;font-family:Tahoma,Arial,sans-serif}
-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px max(20px,calc((100% - 1080px)/2));background:#fff;border-bottom:1px solid #e0e6ee}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px max(20px,calc((100% - 1080px)/2));background:#fff;border-bottom:1px solid #e0e6ee;flex-wrap:wrap}
 h1{font-size:20px;margin:0}header p{margin:6px 0 0;color:#6b788b;font-size:13px}
 button{border:1px solid #d2dbe7;background:#fff;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}.primary{background:#1f4d86;color:#fff;border-color:#1f4d86}
 main{width:min(1080px,calc(100% - 32px));margin:28px auto}
 .welcome{padding:22px;border-radius:14px;background:#fff;border:1px solid #e0e6ee}
 .welcome h2{margin:0 0 10px;font-size:19px}.muted{color:#69788e;line-height:1.9;font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:16px}
 .card{padding:18px;background:#fff;border:1px solid #e0e6ee;border-radius:12px}.card h3{margin:0 0 9px;font-size:15px}.card p{margin:0;color:#69788e;font-size:13px;line-height:1.9}
-.stat{font-size:26px;font-weight:bold;margin:8px 0}
-footer{padding:20px;text-align:center;color:#8190a3;font-size:12px}
+.stat{font-size:26px;font-weight:bold;margin:8px 0}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.notice{margin-top:14px;padding:12px 14px;border:1px solid #d8e4f2;border-radius:9px;background:#f7faff;color:#244b78}
+.ok{color:#17663a}.error{color:#9e2525}
+table{width:100%;border-collapse:collapse;margin-top:8px}td,th{text-align:right;padding:10px;border-bottom:1px solid #e8edf3;font-size:13px;vertical-align:top}
+a{color:#1f4d86}.nowrap{white-space:nowrap}footer{padding:20px;text-align:center;color:#8190a3;font-size:12px}
 </style>
+<script src="{{.BasePath}}/assets/dashboard.js" defer></script>
 </head>
-<body>
+<body data-base-path="{{.BasePath}}">
 <header><div><h1>دیده‌بان بورس ایران</h1><p>نسخه Go | پنل مدیریت</p></div>
 <nav><a href="{{.BasePath}}/">داشبورد</a> | <a href="{{.BasePath}}/settings">تنظیمات</a> | <a href="{{.BasePath}}/alerts">هشدارها</a> | <a href="{{.BasePath}}/watchlist">واچ‌لیست</a> | <a href="{{.BasePath}}/symbols">جست‌وجوی نماد</a> | <a href="{{.BasePath}}/codal">کدال</a> | <a href="{{.BasePath}}/messages">پیام‌ها</a> | <a href="{{.BasePath}}/backup">بک‌آپ و انتقال</a></nav>
 <form method="post" action="{{.BasePath}}/logout"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button type="submit">خروج امن</button></form></header>
 <main>
-<section class="welcome"><h2>خوش آمدید، {{.Username}}</h2><p class="muted">نشست مدیر با موفقیت احراز هویت شده است. امکانات پنل در حال انتقال مرحله‌ای هستند؛ این داشبورد فعلاً وضعیت زیرساخت و بخش‌های پایه را نمایش می‌دهد.</p></section>
+<section class="welcome"><h2>خوش آمدید، {{.Username}}</h2><p class="muted">وضعیت پایش TSETMC و کدال را کنترل کنید. وضعیت و تاریخچه از APIهای احراز هویت‌شده به‌روزرسانی می‌شود.</p></section>
+{{if .MonitorNotice}}<div class="notice" role="status">{{.MonitorNotice}}</div>{{end}}
+<section class="card" style="margin-top:16px">
+<h3>کنترل پایش</h3>
+<p id="monitor-status-detail" class="muted">{{if .MonitorRunning}}سامانه در حال بررسی دوره‌ای داده‌ها است.{{else}}در حال حاضر بررسی دوره‌ای نمادها انجام نمی‌شود.{{end}}</p>
+<div class="actions">
+<form id="start-monitor-form" method="post" action="{{.BasePath}}/start"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button id="start-monitor-button" class="primary" type="submit" {{if .MonitorRunning}}disabled{{end}}>شروع پایش</button></form>
+<form id="stop-monitor-form" method="post" action="{{.BasePath}}/stop"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button id="stop-monitor-button" type="submit" {{if not .MonitorRunning}}disabled{{end}}>توقف پایش</button></form>
+<strong id="run-state">{{if .MonitorRunning}}فعال{{else}}متوقف{{end}}</strong>
+</div>
+</section>
 <div class="grid">
 <section class="card"><h3>پایگاه داده</h3><div class="stat">فعال</div><p>{{.StorageStatus}}</p></section>
-<section class="card"><h3>پیام‌های در صف</h3><div class="stat">{{.PendingCount}}</div><p>تعداد مقصدهای منتظر ارسال از پایگاه داده Go</p></section>
-<section class="card"><h3>پایش پیام ناظر TSETMC</h3><p>{{.TSETMCStatus}}</p></section>
-<section class="card"><h3>پایش اطلاعیه‌های کدال</h3><p>{{.CodalStatus}}</p></section>
+<section class="card"><h3>پیام‌های در صف</h3><div class="stat" id="pending-count">{{.PendingCount}}</div><p>تعداد مقصدهای منتظر ارسال از پایگاه داده Go</p></section>
+<section class="card"><h3>پایش پیام ناظر TSETMC</h3><p id="tsetmc-last">{{.TSETMCStatus}}</p><p id="tsetmc-error" class="error"></p></section>
+<section class="card"><h3>پایش اطلاعیه‌های کدال</h3><p id="codal-last">{{.CodalStatus}}</p><p id="codal-error" class="error"></p></section>
+<section class="card"><h3>خطای تلگرام</h3><p id="telegram-error" class="error">-</p></section>
+<section class="card"><h3>تعداد گزارش‌ها</h3><div class="stat" id="message-count">-</div><p>تعداد گزارش‌های ذخیره‌شده (حداکثر ۱۰۰۰ مورد در وضعیت)</p></section>
 </div>
+<section class="card" style="margin-top:16px">
+<h3>آخرین پیام‌های دریافت‌شده</h3>
+<table><thead><tr><th>تاریخ</th><th>منبع</th><th>نماد</th><th>عنوان</th><th>وضعیت ارسال</th></tr></thead><tbody id="messages-body"><tr><td colspan="5" class="muted">در حال بارگذاری…</td></tr></tbody></table>
+</section>
 </main><footer>ارتباط پنل فقط HTTP است | نشست‌ها پس از راه‌اندازی مجدد سرویس منقضی می‌شوند.</footer>
 </body></html>`))
 
@@ -265,10 +288,21 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	monitorRunning := s.monitor != nil && s.monitor.Running()
+	monitorNotice := ""
+	switch r.URL.Query().Get("monitor") {
+	case "empty":
+		monitorNotice = "ابتدا حداقل یک نماد به واچ‌لیست اضافه کنید."
+	case "started":
+		monitorNotice = "پایش TSETMC و کدال آغاز شد و پس از راه‌اندازی مجدد نیز فعال می‌ماند."
+	case "stopped":
+		monitorNotice = "درخواست توقف پایش ثبت شد."
+	}
 	_ = dashboardPage.Execute(w, dashboardPageData{
 		Username: current.Username, PendingCount: pending, StorageStatus: storageStatus,
 		TSETMCStatus: tsetmcStatus, CodalStatus: codalStatus,
-		CSRFToken: current.CSRFToken, BasePath: s.basePath,
+		CSRFToken: current.CSRFToken, BasePath: s.basePath, MonitorRunning: monitorRunning,
+		MonitorNotice: monitorNotice,
 	})
 }
 
@@ -290,7 +324,7 @@ func collectorStatus(store *storage.Store, r *http.Request) (collector.Status, e
 		return collector.Status{}, err
 	}
 	if !found {
-		return collector.Status{}, errors.New("collector has not run yet")
+		return status, nil
 	}
 	return status, nil
 }

@@ -90,9 +90,28 @@ func (c *Collector) SetCodalClient(client *marketdata.CodalClient) {
 func (c *Collector) Run(ctx context.Context) {
 	c.logger.Info("market collector started")
 	defer c.logger.Info("market collector stopped")
+	c.recordMonitorState(ctx, "monitor_started_at", c.now().Format(time.RFC3339))
+	c.recordMonitorState(ctx, "monitor_last_error", "")
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		c.recordMonitorState(cleanupCtx, "monitor_stopped_at", time.Now().Format(time.RFC3339))
+	}()
 
-	if err := c.RunDue(ctx); err != nil && ctx.Err() == nil {
-		c.logger.Warn("initial collector cycle completed with errors", "error", err)
+	recordCycle := func(err error, label string) {
+		if err != nil && ctx.Err() == nil {
+			c.logger.Warn(label, "error", err)
+			c.recordMonitorState(ctx, "monitor_last_error", err.Error())
+			return
+		}
+		if err == nil && ctx.Err() == nil {
+			c.recordMonitorState(ctx, "monitor_last_error", "")
+		}
+	}
+	if err := c.RunDue(ctx); err != nil {
+		recordCycle(err, "initial collector cycle completed with errors")
+	} else {
+		recordCycle(nil, "")
 	}
 
 	ticker := time.NewTicker(time.Second)
@@ -102,10 +121,16 @@ func (c *Collector) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := c.RunDue(ctx); err != nil && ctx.Err() == nil {
-				c.logger.Warn("collector cycle completed with errors", "error", err)
+			if err := c.RunDue(ctx); err != nil {
+				recordCycle(err, "collector cycle completed with errors")
 			}
 		}
+	}
+}
+
+func (c *Collector) recordMonitorState(ctx context.Context, key string, value any) {
+	if err := c.store.SetState(ctx, key, value); err != nil && ctx.Err() == nil {
+		c.logger.Warn("could not persist monitor lifecycle state", "key", key, "error", err)
 	}
 }
 

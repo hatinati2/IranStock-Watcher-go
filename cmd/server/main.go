@@ -82,15 +82,22 @@ func main() {
 
 	collectionWorker := collector.New(database, nil, logger)
 	collectionWorker.SetCodalClient(codalClient)
+	monitor := collector.NewMonitor(ctx, collectionWorker)
+	api.SetMonitorControl(monitor)
+	var monitorEnabled bool
+	if _, err := database.GetState(ctx, "monitor_enabled", &monitorEnabled); err != nil {
+		logger.Error("could not read persisted monitor state", "error", err)
+		os.Exit(1)
+	}
+	if monitorEnabled && !monitor.Start() {
+		logger.Warn("persisted monitor state is enabled but the monitor could not start")
+	}
+
 	deliveryWorker := telegram.NewWorker(database, nil, logger)
 	alertWorker := managementalerts.New(database, nil, logger)
 
 	var workers sync.WaitGroup
-	workers.Add(3)
-	go func() {
-		defer workers.Done()
-		collectionWorker.Run(ctx)
-	}()
+	workers.Add(2)
 	go func() {
 		defer workers.Done()
 		deliveryWorker.Run(ctx)
@@ -116,10 +123,12 @@ func main() {
 		if !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP server stopped unexpectedly", "error", err)
 			stop()
+			monitor.Stop()
 			workers.Wait()
 			os.Exit(1)
 		}
 		stop()
+		monitor.Stop()
 		workers.Wait()
 	case <-ctx.Done():
 		logger.Info("shutdown signal received")
@@ -131,8 +140,10 @@ func main() {
 			if closeErr := server.Close(); closeErr != nil {
 				logger.Error("forced server close failed", "error", closeErr)
 			}
+			monitor.Stop()
 			os.Exit(1)
 		}
+		monitor.Stop()
 		workers.Wait()
 		logger.Info("HTTP server stopped")
 	}

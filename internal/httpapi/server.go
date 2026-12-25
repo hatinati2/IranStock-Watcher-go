@@ -17,6 +17,12 @@ import (
 
 const serviceName = "iranstock-watcher-go"
 
+type MonitorControl interface {
+	Start() bool
+	Stop()
+	Running() bool
+}
+
 type Server struct {
 	mux            *http.ServeMux
 	basePath       string
@@ -29,6 +35,7 @@ type Server struct {
 	brsapi         *marketdata.BrsAPIClient
 	telegramClient *telegram.Client
 	backupConfig   compatbackup.Config
+	monitor        MonitorControl
 }
 
 type response struct {
@@ -91,6 +98,11 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("POST "+basePath+"/watchlist/delete", s.watchlistDeletePOST)
 	s.mux.HandleFunc("GET "+basePath+"/messages", s.messagesGET)
 	s.mux.HandleFunc("POST "+basePath+"/messages/retry", s.messagesRetryPOST)
+	s.mux.HandleFunc("POST "+basePath+"/start", s.monitorStartPOST)
+	s.mux.HandleFunc("POST "+basePath+"/stop", s.monitorStopPOST)
+	s.mux.HandleFunc("GET "+basePath+"/api/status", s.apiStatusGET)
+	s.mux.HandleFunc("GET "+basePath+"/api/messages", s.apiMessagesGET)
+	s.mux.HandleFunc("GET "+basePath+"/assets/dashboard.js", s.dashboardScriptGET)
 	s.mux.HandleFunc("GET "+basePath+"/symbols", s.symbolsGET)
 	s.mux.HandleFunc("GET "+basePath+"/codal", s.codalGET)
 	s.mux.HandleFunc("GET "+basePath+"/healthz", s.health)
@@ -138,6 +150,10 @@ func (s *Server) SetCodalClient(client *marketdata.CodalClient) {
 	}
 }
 
+func (s *Server) SetMonitorControl(monitor MonitorControl) {
+	s.monitor = monitor
+}
+
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
@@ -153,7 +169,7 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'")
 
 		if r.URL.Path == s.basePath {
 			http.Redirect(w, r, s.basePath+"/", http.StatusPermanentRedirect)

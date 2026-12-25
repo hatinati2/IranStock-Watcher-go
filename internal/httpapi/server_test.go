@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
@@ -48,6 +49,55 @@ func csrfFromHTML(t *testing.T, body string) string {
 		t.Fatalf("CSRF token not found in HTML: %s", body)
 	}
 	return match[1]
+}
+
+func loginTestAdmin(t *testing.T, server *Server) (*http.Cookie, string) {
+	t.Helper()
+	loginGet := httptest.NewRequest(http.MethodGet, "/panel/login", nil)
+	loginGetResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(loginGetResponse, loginGet)
+	if loginGetResponse.Code != http.StatusOK {
+		t.Fatalf("login GET status = %d, want 200", loginGetResponse.Code)
+	}
+	anonymousCookie := loginGetResponse.Result().Cookies()[0]
+	csrf := csrfFromHTML(t, loginGetResponse.Body.String())
+	form := url.Values{"csrf": {csrf}, "username": {"admin"}, "password": {"correct password"}}
+	loginPost := httptest.NewRequest(http.MethodPost, "/panel/login", strings.NewReader(form.Encode()))
+	loginPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginPost.AddCookie(anonymousCookie)
+	loginPostResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(loginPostResponse, loginPost)
+	if loginPostResponse.Code != http.StatusSeeOther {
+		t.Fatalf("login POST status = %d, want 303; body=%s", loginPostResponse.Code, loginPostResponse.Body.String())
+	}
+	authCookie := loginPostResponse.Result().Cookies()[0]
+	return authCookie, csrf
+}
+
+type testMonitorControl struct {
+	running bool
+	starts  int
+	stops   int
+}
+
+func (m *testMonitorControl) Start() bool {
+	if m.running {
+		return false
+	}
+	m.running = true
+	m.starts++
+	return true
+}
+
+func (m *testMonitorControl) Stop() {
+	if m.running {
+		m.running = false
+		m.stops++
+	}
+}
+
+func (m *testMonitorControl) Running() bool {
+	return m.running
 }
 
 func TestHTTPRoutesUnderConfiguredBasePath(t *testing.T) {
@@ -611,5 +661,133 @@ func TestMarketDataPagesRequireAuthentication(t *testing.T) {
 		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/panel/login" {
 			t.Fatalf("anonymous %s request = %d %q", path, rec.Code, rec.Header().Get("Location"))
 		}
+	}
+}
+
+
+func TestDashboardMonitorStartStopPersistsState(t *testing.T) {
+	server := newTestServer(t, "/panel")
+	monitor := &testMonitorControl{}
+	server.SetMonitorControl(monitor)
+	if _, err := server.store.AddWatchItem(context.Background(), storage.WatchItem{
+		InstrumentCode: "12345", Symbol: "فولاد",
+	}); err != nil {
+		t.Fatalf("add watch item: %v", err)
+	}
+	cookie, csrf := loginTestAdmin(t, server)
+
+	startForm := url.Values{"csrf": {csrf}}
+	startRequest := httptest.NewRequest(http.MethodPost, "/panel/start", strings.NewReader(startForm.Encode()))
+	startRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	startRequest.AddCookie(cookie)
+	startResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(startResponse, startRequest)
+	if startResponse.Code != http.StatusSeeOther || startResponse.Header().Get("Location") != "/panel/?monitor=started" {
+		t.Fatalf("start response = %d %q, want redirect after start", startResponse.Code, startResponse.Header().Get("Location"))
+	}
+	var enabled bool
+	found, err := server.store.GetState(context.Background(), "monitor_enabled", &enabled)
+	if err != nil || !found || !enabled || !monitor.Running() || monitor.starts != 1 {
+		t.Fatalf("monitor start state found=%v enabled=%v running=%v starts=%d err=%v", found, enabled, monitor.Running(), monitor.starts, err)
+	}
+
+	stopForm := url.Values{"csrf": {csrf}}
+	stopRequest := httptest.NewRequest(http.MethodPost, "/panel/stop", strings.NewReader(stopForm.Encode()))
+	stopRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	stopRequest.AddCookie(cookie)
+	stopResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(stopResponse, stopRequest)
+	if stopResponse.Code != http.StatusSeeOther || stopResponse.Header().Get("Location") != "/panel/?monitor=stopped" {
+		t.Fatalf("stop response = %d %q, want redirect after stop", stopResponse.Code, stopResponse.Header().Get("Location"))
+	}
+	found, err = server.store.GetState(context.Background(), "monitor_enabled", &enabled)
+	if err != nil || !found || enabled || monitor.Running() || monitor.stops != 1 {
+		t.Fatalf("monitor stop state found=%v enabled=%v running=%v stops=%d err=%v", found, enabled, monitor.Running(), monitor.stops, err)
+	}
+}
+
+func TestDashboardMonitorStartRequiresWatchlist(t *testing.T) {
+	server := newTestServer(t, "/panel")
+	monitor := &testMonitorControl{}
+	server.SetMonitorControl(monitor)
+	cookie, csrf := loginTestAdmin(t, server)
+	form := url.Values{"csrf": {csrf}}
+	request := httptest.NewRequest(http.MethodPost, "/panel/start", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(cookie)
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/panel/?monitor=empty" {
+		t.Fatalf("start without watchlist = %d %q", response.Code, response.Header().Get("Location"))
+	}
+	var enabled bool
+	if found, err := server.store.GetState(context.Background(), "monitor_enabled", &enabled); err != nil || found && enabled {
+		t.Fatalf("monitor must remain disabled without watchlist: found=%v enabled=%v err=%v", found, enabled, err)
+	}
+	if monitor.starts != 0 || monitor.Running() {
+		t.Fatalf("monitor unexpectedly started: %#v", monitor)
+	}
+}
+
+func TestDashboardStatusAndMessagesAPIsMatchPythonKeys(t *testing.T) {
+	server := newTestServer(t, "/panel")
+	monitor := &testMonitorControl{running: true}
+	server.SetMonitorControl(monitor)
+	_, inserted, err := server.store.EnqueueMessage(context.Background(), storage.Message{
+		Source: "codal", ExternalID: "external-1", Symbol: "فولاد",
+		Title: "عنوان گزارش", PublishedAt: "1405/09/04 10:11:12",
+		URL: "https://www.codal.ir/Report/1",
+	}, []string{"-100123"})
+	if err != nil || !inserted {
+		t.Fatalf("enqueue dashboard message: inserted=%v err=%v", inserted, err)
+	}
+	cookie, _ := loginTestAdmin(t, server)
+
+	statusRequest := httptest.NewRequest(http.MethodGet, "/panel/api/status", nil)
+	statusRequest.AddCookie(cookie)
+	statusResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(statusResponse, statusRequest)
+	if statusResponse.Code != http.StatusOK {
+		t.Fatalf("status API = %d; body=%s", statusResponse.Code, statusResponse.Body.String())
+	}
+	var status map[string]any
+	if err := json.Unmarshal(statusResponse.Body.Bytes(), &status); err != nil {
+		t.Fatalf("decode status API: %v", err)
+	}
+	for _, key := range []string{"running", "pending", "messages", "tsetmc_last_ok", "codal_last_ok", "tsetmc_error", "codal_error", "telegram_error"} {
+		if _, ok := status[key]; !ok {
+			t.Errorf("status API is missing Python-compatible key %q: %#v", key, status)
+		}
+	}
+	if status["running"] != true || status["pending"] != float64(1) || status["messages"] != float64(1) {
+		t.Fatalf("unexpected status values: %#v", status)
+	}
+
+	messagesRequest := httptest.NewRequest(http.MethodGet, "/panel/api/messages", nil)
+	messagesRequest.AddCookie(cookie)
+	messagesResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(messagesResponse, messagesRequest)
+	if messagesResponse.Code != http.StatusOK {
+		t.Fatalf("messages API = %d; body=%s", messagesResponse.Code, messagesResponse.Body.String())
+	}
+	var messages []storage.Message
+	if err := json.Unmarshal(messagesResponse.Body.Bytes(), &messages); err != nil {
+		t.Fatalf("decode messages API: %v", err)
+	}
+	if len(messages) != 1 || messages[0].Source != "codal" || messages[0].URL != "https://www.codal.ir/Report/1" || messages[0].DeliveryStatus != "در صف ارسال" {
+		t.Fatalf("unexpected messages API payload: %#v", messages)
+	}
+}
+
+func TestDashboardServesSameOriginStatusScript(t *testing.T) {
+	server := newTestServer(t, "/panel")
+	request := httptest.NewRequest(http.MethodGet, "/panel/assets/dashboard.js", nil)
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Header().Get("Content-Type"), "javascript") {
+		t.Fatalf("dashboard script response = %d %q", response.Code, response.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(response.Body.String(), "/api/status") || !strings.Contains(response.Body.String(), "/api/messages") {
+		t.Fatalf("dashboard script does not refresh status and messages: %s", response.Body.String())
 	}
 }
