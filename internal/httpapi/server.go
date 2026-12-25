@@ -153,7 +153,13 @@ func (s *Server) Handler() http.Handler {
 				maxBody = maxBackupUpload
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-			if err := r.ParseForm(); err != nil {
+			var parseErr error
+			if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
+				parseErr = r.ParseMultipartForm(32 << 20)
+			} else {
+				parseErr = r.ParseForm()
+			}
+			if parseErr != nil {
 				http.Error(w, "درخواست نامعتبر یا بیش از اندازه بزرگ است.", http.StatusBadRequest)
 				return
 			}
