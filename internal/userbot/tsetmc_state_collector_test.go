@@ -152,8 +152,7 @@ func TestTSETMCStateCollectorBaselinesThenQueuesOnlyNewSubscribedStateChanges(t 
 	firstMessage, ok := got["state-change:2"]
 	if !ok || firstMessage.symbol != "فولاد" ||
 		firstMessage.title != "تغییر وضعیت نماد فولاد" ||
-		firstMessage.body != "وضعیت نماد به «ممنوع-متوقف» تغییر کرد.
-این نماد تحت نظارت است." ||
+		firstMessage.body != "وضعیت نماد به «ممنوع-متوقف» تغییر کرد.\nاین نماد تحت نظارت است." ||
 		firstMessage.publishedAt == "" {
 		t.Fatalf("state notification 2 does not match Python text: %#v", firstMessage)
 	}
