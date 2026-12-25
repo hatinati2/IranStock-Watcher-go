@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	tsetmcStateTopLimit = 500
+	tsetmcStateTopLimit  = 500
 	tsetmcStateCursorKey = "tsetmc_state_seen_ids"
 )
 
@@ -21,14 +21,14 @@ type TSETMCStateSource interface {
 }
 
 type TSETMCStateCollectionSummary struct {
-	RowsSeen              int
-	RowsNew               int
-	MessagesNew           int
-	DeliveriesQueued      int
+	RowsSeen                int
+	RowsNew                 int
+	MessagesNew             int
+	DeliveriesQueued        int
 	MessagesSkippedExisting int
-	Baseline              bool
-	Errors                int
-	Duration              time.Duration
+	Baseline                bool
+	Errors                  int
+	Duration                time.Duration
 }
 
 type tsetmcStatePending struct {
@@ -203,13 +203,13 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 			body += "\nاین نماد تحت نظارت است."
 		}
 		pending = append(pending, tsetmcStatePending{
-			externalID: "state-change:" + item.id,
-			numericID: item.id,
-			insCode: insCode,
-			symbol: symbol,
-			title: "تغییر وضعیت نماد " + symbol,
-			body: body,
-			publishedAt: publication.display,
+			externalID:     "state-change:" + item.id,
+			numericID:      item.id,
+			insCode:        insCode,
+			symbol:         symbol,
+			title:          "تغییر وضعیت نماد " + symbol,
+			body:           body,
+			publishedAt:    publication.display,
 			publishedEpoch: *publication.epoch,
 		})
 	}
@@ -240,13 +240,13 @@ func (c *TSETMCStateCollector) Poll(ctx context.Context) TSETMCStateCollectionSu
 		}
 		epoch := item.publishedEpoch
 		inserted, queued, err := c.store.EnqueueMarketMessage(ctx, MarketMessage{
-			Source: "tsetmc",
-			ExternalID: item.externalID,
-			InsCode: item.insCode,
-			Symbol: item.symbol,
-			Title: item.title,
-			Body: item.body,
-			PublishedAt: item.publishedAt,
+			Source:         "tsetmc",
+			ExternalID:     item.externalID,
+			InsCode:        item.insCode,
+			Symbol:         item.symbol,
+			Title:          item.title,
+			Body:           item.body,
+			PublishedAt:    item.publishedAt,
 			PublishedEpoch: &epoch,
 		})
 		if err != nil {
@@ -321,8 +321,6 @@ func comparePositiveDecimalIDs(left, right string) int {
 	}
 	return strings.Compare(left, right)
 }
-
-
 
 func (b *Bot) runTSETMCStateCollector(ctx context.Context) {
 	b.logger.Info("independent user-bot TSETMC state collector started")

@@ -28,13 +28,13 @@ func (s *testTSETMCStateSource) InstrumentStateTop(_ context.Context, top int) (
 
 func tsetmcStateRow(id, insCode, date, clock, symbol, stateTitle, stateValue, underSupervision string) marketdata.TSETMCInstrumentState {
 	return marketdata.TSETMCInstrumentState{
-		ID: marketdata.StringValue(id),
-		InsCode: marketdata.StringValue(insCode),
-		Date: marketdata.StringValue(date),
-		Time: marketdata.StringValue(clock),
-		Symbol: marketdata.StringValue(symbol),
-		StateTitle: marketdata.StringValue(stateTitle),
-		StateValue: marketdata.StringValue(stateValue),
+		ID:               marketdata.StringValue(id),
+		InsCode:          marketdata.StringValue(insCode),
+		Date:             marketdata.StringValue(date),
+		Time:             marketdata.StringValue(clock),
+		Symbol:           marketdata.StringValue(symbol),
+		StateTitle:       marketdata.StringValue(stateTitle),
+		StateValue:       marketdata.StringValue(stateValue),
 		UnderSupervision: marketdata.StringValue(underSupervision),
 	}
 }
@@ -129,7 +129,7 @@ func TestTSETMCStateCollectorBaselinesThenQueuesOnlyNewSubscribedStateChanges(t 
 	}
 	got := map[string]struct {
 		symbol, title, body, publishedAt string
-		epoch float64
+		epoch                            float64
 	}{}
 	for rows.Next() {
 		var id, symbol, title, body, publishedAt string
@@ -139,7 +139,7 @@ func TestTSETMCStateCollectorBaselinesThenQueuesOnlyNewSubscribedStateChanges(t 
 		}
 		got[id] = struct {
 			symbol, title, body, publishedAt string
-			epoch float64
+			epoch                            float64
 		}{symbol, title, body, publishedAt, epoch}
 	}
 	if err := rows.Err(); err != nil {
