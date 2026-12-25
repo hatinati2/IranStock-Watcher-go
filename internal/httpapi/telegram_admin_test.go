@@ -32,7 +32,7 @@ func TestTelegramConnectionCheckVerifiesSavedTokenWithoutSendingMessage(t *testi
 	server := newTestServer(t, "/panel")
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"telegram_token":             adminTestBotToken,
+		"telegram_token": adminTestBotToken,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestTelegramConnectionCheckShowsRejectedToken(t *testing.T) {
 	server := newTestServer(t, "/panel")
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"telegram_token":            adminTestBotToken,
+		"telegram_token": adminTestBotToken,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestTelegramTestDestinationsMatchesPythonFallbackAndDeduplication(t *testin
 		{
 			name: "legacy channel without dedicated channels",
 			settings: map[string]string{
-				"telegram_chat_id": "12345", "telegram_channel_id":        "-100legacy",
+				"telegram_chat_id": "12345", "telegram_channel_id": "-100legacy",
 			},
 			want: []string{"12345", "-100legacy"},
 		},
@@ -226,9 +226,9 @@ func TestTelegramSendTestPostsExactMessageToEveryConfiguredDestination(t *testin
 	server := newTestServer(t, "/panel")
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"telegram_token": adminTestBotToken,
+		"telegram_token":             adminTestBotToken,
 		"telegram_chat_id":           "123456789",
-		"telegram_channel_id": "-100legacy",
+		"telegram_channel_id":        "-100legacy",
 		"telegram_tsetmc_channel_id": "@observer_room",
 		"telegram_codal_channel_id":  "@codal_room",
 	}); err != nil {
@@ -302,7 +302,7 @@ func TestTelegramSendTestSurfacesForbiddenDestinationWithoutLeakingToken(t *test
 	server := newTestServer(t, "/panel")
 	server.telegramClient = telegram.NewClient(upstream.Client(), upstream.URL)
 	if err := server.store.SaveSettings(context.Background(), map[string]string{
-		"telegram_token": adminTestBotToken,
+		"telegram_token":            adminTestBotToken,
 		"telegram_codal_channel_id": "@private_codal",
 	}); err != nil {
 		t.Fatal(err)
