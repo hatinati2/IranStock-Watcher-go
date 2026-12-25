@@ -77,7 +77,7 @@ if ! id "$SERVICE_USER" >/dev/null 2>&1; then
     useradd --system --gid "$SERVICE_GROUP" --home-dir "/var/lib/${SERVICE_NAME}" --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
 
-mkdir -p "$APP_ROOT" "$BIN_DIR" "/var/lib/${SERVICE_NAME}"
+mkdir -p "$APP_ROOT" "$BIN_DIR" "$TOOLCHAIN_DIR" "/var/lib/${SERVICE_NAME}"
 if [[ -d "${APP_DIR}/.git" ]]; then
     [[ -z "$(git -C "$APP_DIR" status --porcelain)" ]] || die "Existing source has local changes: ${APP_DIR}"
     git -C "$APP_DIR" fetch --prune origin main
