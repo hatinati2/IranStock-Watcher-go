@@ -342,8 +342,8 @@ func (c *CodalCollector) pollDirectCodal(
 		}
 		rateLimit := &codalRateLimitError{
 			cooldownSeconds: cooldown.CooldownSeconds,
-			alreadyActive: cooldown.CooldownUntilEpoch > 0,
-			retryAfter: cooldown.RetryAfterHeader,
+			alreadyActive:   cooldown.CooldownUntilEpoch > 0,
+			retryAfter:      cooldown.RetryAfterHeader,
 		}
 		c.noteRateLimit(rateLimit, len(failed))
 		return failed, result, rateLimit
@@ -881,14 +881,14 @@ func (c *CodalCollector) enqueueCodalCandidate(
 		company = string([]rune(company)[:500])
 	}
 	message := MarketMessage{
-		Source: "codal",
-		ExternalID: candidate.externalID,
-		InsCode: instrument.InsCode,
-		Symbol: instrument.Symbol,
-		Title: title,
-		Body: company,
-		PublishedAt: codalDateTimeText(candidate.report),
-		URL: codalReportURL(candidate.report, prepared),
+		Source:         "codal",
+		ExternalID:     candidate.externalID,
+		InsCode:        instrument.InsCode,
+		Symbol:         instrument.Symbol,
+		Title:          title,
+		Body:           company,
+		PublishedAt:    codalDateTimeText(candidate.report),
+		URL:            codalReportURL(candidate.report, prepared),
 		PublishedEpoch: candidate.epoch,
 	}
 	return c.store.EnqueueMarketMessage(ctx, message)
@@ -1207,17 +1207,17 @@ func normalizeCodalSymbol(value string) string {
 
 func reportFromCodalLetter(item marketdata.CodalLetter) codalReport {
 	return codalReport{
-		TracingNo: string(item.TracingNo),
-		Symbol: item.Symbol,
-		Title: item.Title,
-		Company: item.CompanyName,
-		PublishDate: item.PublishDate,
-		SentDate: item.SentDate,
+		TracingNo:            string(item.TracingNo),
+		Symbol:               item.Symbol,
+		Title:                item.Title,
+		Company:              item.CompanyName,
+		PublishDate:          item.PublishDate,
+		SentDate:             item.SentDate,
 		PublishDateGregorian: string(item.PublishDateTimeGregorian),
-		SentDateGregorian: string(item.SentDateTimeGregorian),
-		Published: string(item.Published),
-		Sent: string(item.Sent),
-		URL: item.URL,
+		SentDateGregorian:    string(item.SentDateTimeGregorian),
+		Published:            string(item.Published),
+		Sent:                 string(item.Sent),
+		URL:                  item.URL,
 	}
 }
 
@@ -1233,19 +1233,19 @@ func reportFromPrepared(item marketdata.CodalPreparedItem) codalReport {
 		company = item.L30
 	}
 	return codalReport{
-		TracingNo: string(item.TracingNo),
-		SourceTracingNo: string(item.TracingNoSnake),
-		Symbol: item.Symbol,
-		Title: item.Title,
-		Company: company,
-		PublishDate: item.PublishDate,
-		SentDate: item.SentDate,
+		TracingNo:            string(item.TracingNo),
+		SourceTracingNo:      string(item.TracingNoSnake),
+		Symbol:               item.Symbol,
+		Title:                item.Title,
+		Company:              company,
+		PublishDate:          item.PublishDate,
+		SentDate:             item.SentDate,
 		PublishDateGregorian: item.PublishDateTimeGregorian,
-		SentDateGregorian: item.SentDateTimeGregorian,
-		Published: string(item.Published),
-		Sent: string(item.Sent),
-		URL: item.URL,
-		ID: string(item.ID),
+		SentDateGregorian:    item.SentDateTimeGregorian,
+		Published:            string(item.Published),
+		Sent:                 string(item.Sent),
+		URL:                  item.URL,
+		ID:                   string(item.ID),
 	}
 }
 
@@ -1255,12 +1255,12 @@ func reportFromBrsAPI(item marketdata.BrsAPIAnnouncement) codalReport {
 		published += " " + strings.TrimSpace(item.PublishTime)
 	}
 	return codalReport{
-		TracingNo: string(item.TracingNo),
-		Symbol: item.Symbol,
-		Title: item.Title,
-		Company: item.CompanyName,
+		TracingNo:   string(item.TracingNo),
+		Symbol:      item.Symbol,
+		Title:       item.Title,
+		Company:     item.CompanyName,
 		PublishDate: published,
-		URL: item.URL,
+		URL:         item.URL,
 	}
 }
 
@@ -1432,7 +1432,6 @@ func epochOrZero(value *float64) float64 {
 func intPointer(value int) *int {
 	return &value
 }
-
 
 func (b *Bot) runCodalCollector(ctx context.Context) {
 	b.logger.Info("independent user-bot Codal collector started")

@@ -457,7 +457,6 @@ func TestInstrumentStateTopRejectsInvalidLimitsAndNonArray(t *testing.T) {
 	}
 }
 
-
 func TestTSETMCCodalPreparedFeedsUseSharedUserBotGateAndHeaders(t *testing.T) {
 	var paths []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -485,7 +484,6 @@ func TestTSETMCCodalPreparedFeedsUseSharedUserBotGateAndHeaders(t *testing.T) {
 		t.Fatalf("unexpected prepared endpoints: %v", paths)
 	}
 }
-
 
 func TestCodalClientFallsBackToXMLSearchResponse(t *testing.T) {
 	requests := 0

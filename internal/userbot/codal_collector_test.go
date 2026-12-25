@@ -88,20 +88,20 @@ func onlyCodalProvider(provider string) apiproviders.Settings {
 			apiproviders.TSETMCPreparedSymbol,
 			apiproviders.TSETMCPreparedGlobal,
 		},
-		Enabled: []string{provider},
-		BrsAPIKey: "test-key-123456",
+		Enabled:       []string{provider},
+		BrsAPIKey:     "test-key-123456",
 		PagesPerCycle: 10,
 	}
 }
 
 func codalTestLetter(id, symbol, title string, published time.Time) marketdata.CodalLetter {
 	return marketdata.CodalLetter{
-		TracingNo: marketdata.StringValue(id),
-		Symbol: symbol,
-		Title: title,
+		TracingNo:   marketdata.StringValue(id),
+		Symbol:      symbol,
+		Title:       title,
 		CompanyName: "شرکت آزمایشی",
 		PublishDate: published.Format("2006/01/02 15:04:05"),
-		URL: "https://www.codal.ir/report/" + id,
+		URL:         "https://www.codal.ir/report/" + id,
 	}
 }
 
@@ -209,7 +209,7 @@ func TestCodalCollectorPersists429CooldownAndUsesPreparedFallback(t *testing.T) 
 			apiproviders.TSETMCPreparedSymbol,
 			apiproviders.TSETMCPreparedGlobal,
 		},
-		Enabled: []string{apiproviders.CodalSearch, apiproviders.TSETMCPreparedSymbol},
+		Enabled:       []string{apiproviders.CodalSearch, apiproviders.TSETMCPreparedSymbol},
 		PagesPerCycle: 10,
 	}
 	collector := NewCodalCollector(
@@ -243,7 +243,7 @@ func TestCodalCollectorBrsAPIUsesGlobalCursorAndBaselineEpoch(t *testing.T) {
 				CompanyName: "شرکت آزمایشی",
 				PublishDate: now.Add(-time.Minute).Format("2006-01-02"),
 				PublishTime: now.Add(-time.Minute).Format("15:04:05"),
-				URL: "https://www.codal.ir/report/500",
+				URL:         "https://www.codal.ir/report/500",
 			}},
 		},
 	}}
@@ -266,7 +266,7 @@ func TestCodalCollectorBrsAPIUsesGlobalCursorAndBaselineEpoch(t *testing.T) {
 				CompanyName: "شرکت آزمایشی",
 				PublishDate: now.Add(time.Minute).Format("2006-01-02"),
 				PublishTime: now.Add(time.Minute).Format("15:04:05"),
-				URL: "https://www.codal.ir/report/501",
+				URL:         "https://www.codal.ir/report/501",
 			},
 		},
 	}
@@ -283,7 +283,7 @@ func TestCodalExternalIDAndDateTextMatchPythonFallbacks(t *testing.T) {
 	report := codalReport{
 		Symbol: "فولاد", Title: "عنوان",
 		PublishDate: "2026-12-25 09:08:07",
-		URL: "https://www.codal.ir/",
+		URL:         "https://www.codal.ir/",
 	}
 	first := codalExternalID(report)
 	if len(first) != 64 || first != codalExternalID(report) {
@@ -294,4 +294,3 @@ func TestCodalExternalIDAndDateTextMatchPythonFallbacks(t *testing.T) {
 		t.Fatalf("Codal Jalali date/time text did not preserve the publication clock: %q", text)
 	}
 }
-

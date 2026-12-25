@@ -25,14 +25,14 @@ type SymbolSearcher interface {
 }
 
 type Bot struct {
-	config       Config
-	store        *Store
-	api          *API
-	search       SymbolSearcher
-	messages     TSETMCMessageSource
-	stateChanges TSETMCStateSource
+	config         Config
+	store          *Store
+	api            *API
+	search         SymbolSearcher
+	messages       TSETMCMessageSource
+	stateChanges   TSETMCStateSource
 	codalCollector *CodalCollector
-	logger       *slog.Logger
+	logger         *slog.Logger
 }
 
 func NewBot(config Config, store *Store, api *API, search SymbolSearcher, logger *slog.Logger) *Bot {

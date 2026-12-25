@@ -34,8 +34,8 @@ const (
 var ErrRateLimited = errors.New("upstream rate limited the request")
 
 type HTTPError struct {
-	StatusCode       int
-	RetryAfter       string
+	StatusCode          int
+	RetryAfter          string
 	RetryAfterHeader    string
 	RetryAfterHeaderSet bool
 	Body                string
@@ -622,9 +622,9 @@ func (c *TSETMCClient) CodalByInsCode(ctx context.Context, top int, instrumentCo
 	var payload codalPreparedResponse
 	if err := getJSONWithHeaders(requestCtx, c.http, endpoint, &payload, map[string]string{
 		"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
-		"Accept": "application/json,text/plain,*/*",
-		"Referer": "https://tsetmc.ir/",
-		"Origin": "https://tsetmc.ir",
+		"Accept":     "application/json,text/plain,*/*",
+		"Referer":    "https://tsetmc.ir/",
+		"Origin":     "https://tsetmc.ir",
 	}); err != nil {
 		return nil, fmt.Errorf("TSETMC Codal filings for %s: %w", instrumentCode, err)
 	}
@@ -852,11 +852,11 @@ func getJSONWithHeaders(ctx context.Context, client *http.Client, endpoint strin
 			detail = detail[:512]
 		}
 		return &HTTPError{
-			StatusCode: resp.StatusCode,
-			RetryAfter: resp.Header.Get("Retry-After"),
-			RetryAfterHeader: resp.Header.Get("Retry-After"),
+			StatusCode:          resp.StatusCode,
+			RetryAfter:          resp.Header.Get("Retry-After"),
+			RetryAfterHeader:    resp.Header.Get("Retry-After"),
 			RetryAfterHeaderSet: true,
-			Body: detail,
+			Body:                detail,
 		}
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
@@ -880,10 +880,9 @@ func NormalizePersian(value string) string {
 	return strings.ToLower(strings.TrimSpace(replacer.Replace(value)))
 }
 
-
 type codalXMLNode struct {
 	XMLName  xml.Name
-	Text     string          `xml:",chardata"`
+	Text     string         `xml:",chardata"`
 	Children []codalXMLNode `xml:",any"`
 }
 
@@ -915,11 +914,11 @@ func getCodalSearchResult(ctx context.Context, client *http.Client, endpoint str
 			detail = detail[:512]
 		}
 		return &HTTPError{
-			StatusCode: response.StatusCode,
-			RetryAfter: response.Header.Get("Retry-After"),
-			RetryAfterHeader: response.Header.Get("Retry-After"),
+			StatusCode:          response.StatusCode,
+			RetryAfter:          response.Header.Get("Retry-After"),
+			RetryAfterHeader:    response.Header.Get("Retry-After"),
 			RetryAfterHeaderSet: true,
-			Body: detail,
+			Body:                detail,
 		}
 	}
 	if err := json.Unmarshal(body, destination); err == nil {
