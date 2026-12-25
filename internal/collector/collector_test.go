@@ -287,6 +287,9 @@ func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 	}
 
 	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"), nil)
+	if err := store.SetState(ctx, codalProviderBaselineStateKey, float64(1)); err != nil {
+		t.Fatal(err)
+	}
 	result, err := worker.RunOnce(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +361,9 @@ func TestCollectorAppliesJalaliStartDateInclusivelyToTSETMCAndCodal(t *testing.T
 	}
 
 	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"), nil)
+	if err := store.SetState(ctx, codalProviderBaselineStateKey, float64(1)); err != nil {
+		t.Fatal(err)
+	}
 	result, err := worker.RunOnce(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -376,7 +382,7 @@ func TestCollectorAppliesJalaliStartDateInclusivelyToTSETMCAndCodal(t *testing.T
 		t.Fatalf("stored %d messages after date cutoff, want 4: %#v", len(items), items)
 	}
 	for _, item := range items {
-		if item.ExternalID == "710" || item.ExternalID == "12345678901234567:971" {
+		if item.ExternalID == "710" || item.ExternalID == "971" {
 			t.Fatalf("message before Jalali start date was stored: %#v", item)
 		}
 	}
