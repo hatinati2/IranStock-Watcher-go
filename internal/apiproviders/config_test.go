@@ -23,8 +23,8 @@ func TestDefaultProviderConfigurationIsCompatibleAndOrdered(t *testing.T) {
 
 func TestBrsAPIRequiresKeyAndAcceptsOnlySafeKeyCharacters(t *testing.T) {
 	settings := Settings{
-		Order: AllCodalProviders,
-		Enabled: []string{BrsAPICodal},
+		Order:         AllCodalProviders,
+		Enabled:       []string{BrsAPICodal},
 		PagesPerCycle: DefaultPages,
 	}
 	if _, err := Validate(settings); err == nil {
@@ -44,30 +44,30 @@ func TestBrsAPIRequiresKeyAndAcceptsOnlySafeKeyCharacters(t *testing.T) {
 
 func TestProviderListsRejectDuplicatesUnknownIDsAndEmptyEnabledSet(t *testing.T) {
 	tests := []struct {
-		name string
+		name     string
 		settings Settings
 	}{
 		{
 			name: "duplicate order",
 			settings: Settings{
-				Order: []string{BrsAPICodal, BrsAPICodal, TSETMCPreparedSymbol, TSETMCPreparedGlobal},
-				Enabled: []string{TSETMCPreparedSymbol},
+				Order:         []string{BrsAPICodal, BrsAPICodal, TSETMCPreparedSymbol, TSETMCPreparedGlobal},
+				Enabled:       []string{TSETMCPreparedSymbol},
 				PagesPerCycle: DefaultPages,
 			},
 		},
 		{
 			name: "unknown provider",
 			settings: Settings{
-				Order: []string{BrsAPICodal, CodalSearch, TSETMCPreparedSymbol, TSETMCPreparedGlobal},
-				Enabled: []string{"made_up"},
+				Order:         []string{BrsAPICodal, CodalSearch, TSETMCPreparedSymbol, TSETMCPreparedGlobal},
+				Enabled:       []string{"made_up"},
 				PagesPerCycle: DefaultPages,
 			},
 		},
 		{
 			name: "empty enabled",
 			settings: Settings{
-				Order: AllCodalProviders,
-				Enabled: []string{},
+				Order:         AllCodalProviders,
+				Enabled:       []string{},
 				PagesPerCycle: DefaultPages,
 			},
 		},
@@ -83,8 +83,8 @@ func TestProviderListsRejectDuplicatesUnknownIDsAndEmptyEnabledSet(t *testing.T)
 
 func TestProviderPageBudgetIsBounded(t *testing.T) {
 	settings := Settings{
-		Order: AllCodalProviders,
-		Enabled: []string{TSETMCPreparedSymbol},
+		Order:         AllCodalProviders,
+		Enabled:       []string{TSETMCPreparedSymbol},
 		PagesPerCycle: 101,
 	}
 	if _, err := Validate(settings); err == nil {

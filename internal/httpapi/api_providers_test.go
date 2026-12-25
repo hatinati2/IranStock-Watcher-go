@@ -31,14 +31,14 @@ func TestAPIProvidersPageSavesPrioritiesAndNeverRendersBrsAPIKey(t *testing.T) {
 	csrf := csrfFromHTML(t, page.Body.String())
 
 	form := url.Values{
-		"csrf": {csrf},
-		"priority_brsapi_codal": {"1"},
-		"priority_codal_search": {"2"},
+		"csrf":                            {csrf},
+		"priority_brsapi_codal":           {"1"},
+		"priority_codal_search":           {"2"},
 		"priority_tsetmc_prepared_symbol": {"3"},
 		"priority_tsetmc_prepared_global": {"4"},
-		"enabled_brsapi_codal": {"1"},
-		"brsapi_api_key": {apiProviderTestKey},
-		"brsapi_pages_per_cycle": {"12"},
+		"enabled_brsapi_codal":            {"1"},
+		"brsapi_api_key":                  {apiProviderTestKey},
+		"brsapi_pages_per_cycle":          {"12"},
 	}
 	post := httptest.NewRequest(http.MethodPost, "/panel/api-providers/save", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -92,13 +92,13 @@ func TestAPIProvidersRejectDuplicatePriorityWithoutChangingSettings(t *testing.T
 	server.Handler().ServeHTTP(page, get)
 	csrf := csrfFromHTML(t, page.Body.String())
 	form := url.Values{
-		"csrf": {csrf},
-		"priority_brsapi_codal": {"1"},
-		"priority_codal_search": {"1"},
+		"csrf":                            {csrf},
+		"priority_brsapi_codal":           {"1"},
+		"priority_codal_search":           {"1"},
 		"priority_tsetmc_prepared_symbol": {"3"},
 		"priority_tsetmc_prepared_global": {"4"},
-		"enabled_tsetmc_prepared_symbol": {"1"},
-		"brsapi_pages_per_cycle": {"10"},
+		"enabled_tsetmc_prepared_symbol":  {"1"},
+		"brsapi_pages_per_cycle":          {"10"},
 	}
 	post := httptest.NewRequest(http.MethodPost, "/panel/api-providers/save", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")

@@ -69,8 +69,8 @@ func New(store *storage.Store, tsetmc *marketdata.TSETMCClient, logger *slog.Log
 		logger = slog.Default()
 	}
 	return &Collector{
-		store: store, tsetmc: tsetmc,
-		codal: marketdata.NewCodalClient(nil, ""),
+		store:  store, tsetmc: tsetmc,
+		codal:  marketdata.NewCodalClient(nil, ""),
 		brsapi: marketdata.NewBrsAPIClient(nil, ""),
 		alerts: managementalerts.New(store, nil, logger),
 		logger: logger, now: time.Now,
@@ -726,7 +726,7 @@ func preparedCodalMessage(
 	return storage.Message{
 		Source: "codal", ExternalID: codalExternalID(filing, watchItem),
 		Symbol: firstNonEmpty(strings.TrimSpace(filing.Symbol), watchItem.Symbol),
-		Title: title, Body: codalBody(filing), PublishedAt: publishedAt,
+		Title:  title, Body: codalBody(filing), PublishedAt: publishedAt,
 	}, true
 }
 

@@ -51,9 +51,9 @@ func TestCodalProviderFallsBackFromPerSymbolToGlobalPreparedFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date": "1405/09/01",
-		"send_history": "1",
-		"codal_provider_order": "tsetmc_prepared_symbol,codal_search,tsetmc_prepared_global,brsapi_codal",
+		"start_date":             "1405/09/01",
+		"send_history":           "1",
+		"codal_provider_order":   "tsetmc_prepared_symbol,codal_search,tsetmc_prepared_global,brsapi_codal",
 		"codal_provider_enabled": "tsetmc_prepared_symbol,tsetmc_prepared_global",
 	}); err != nil {
 		t.Fatal(err)
@@ -125,11 +125,11 @@ func TestBrsAPICodalProviderImportsWatchlistReportsAndStoresNoSecretInState(t *t
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date": "1405/09/01",
-		"send_history": "1",
-		"codal_provider_order": "brsapi_codal,codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global",
+		"start_date":             "1405/09/01",
+		"send_history":           "1",
+		"codal_provider_order":   "brsapi_codal,codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global",
 		"codal_provider_enabled": "brsapi_codal",
-		"brsapi_api_key": brsAPITestKey,
+		"brsapi_api_key":         brsAPITestKey,
 		"brsapi_pages_per_cycle": "2",
 	}); err != nil {
 		t.Fatal(err)
