@@ -845,7 +845,7 @@ func (c *Collector) collectBrsAPICodal(
 	process := func(page marketdata.BrsAPIPage) error {
 		fetched += len(page.Data)
 		for _, report := range page.Data {
-			if strings.TrimSpace(report.TracingNo) == "" {
+			if strings.TrimSpace(string(report.TracingNo)) == "" {
 				continue
 			}
 			instrument, ok := watchSymbols[marketdata.NormalizePersian(report.Symbol)]
@@ -860,7 +860,7 @@ func (c *Collector) collectBrsAPICodal(
 			if !validDate || published.Before(startDate) {
 				continue
 			}
-			externalID := strings.TrimSpace(report.TracingNo)
+			externalID := strings.TrimSpace(string(report.TracingNo))
 			title := firstNonEmpty(strings.TrimSpace(report.Title), "اطلاعیه جدید کدال")
 			message := storage.Message{
 				Source: "codal", ExternalID: externalID, Symbol: instrument.Symbol,

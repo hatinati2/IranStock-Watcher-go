@@ -379,3 +379,54 @@ func TestPreparedCodalExternalIDMatchesPythonStoreCodal(t *testing.T) {
 	}
 }
 
+
+func TestPreparedCodalPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		want    string
+	}{
+		{
+			name:    "primary publish date takes precedence",
+			payload: `{"PublishDateTime":"2026-12-25","SentDateTime":"2026-12-24","publishDateTime_Gregorian":"2026-12-23"}`,
+			want:    "2026-12-25",
+		},
+		{
+			name:    "sent date is used when publish date is empty",
+			payload: `{"PublishDateTime":"","SentDateTime":"1405/09/04"}`,
+			want:    "1405/09/04",
+		},
+		{
+			name:    "Gregorian alias is used when primary fields are absent",
+			payload: `{"publishDateTime_Gregorian":"2026-12-25T09:30:00","sentDateTime_Gregorian":"2026-12-24"}`,
+			want:    "2026-12-25T09:30:00",
+		},
+		{
+			name:    "numeric published field is decoded",
+			payload: `{"published":20261225}`,
+			want:    "20261225",
+		},
+		{
+			name:    "sent alias is decoded",
+			payload: `{"sent":"2026-12-25"}`,
+			want:    "2026-12-25",
+		},
+		{
+			name:    "TSETMC DEven is not a Python codal_date fallback",
+			payload: `{"publishDateTime_DEven":20261225}`,
+			want:    "",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var filing marketdata.CodalPreparedItem
+			if err := json.Unmarshal([]byte(test.payload), &filing); err != nil {
+				t.Fatal(err)
+			}
+			if got := preparedCodalPublishedAt(filing); got != test.want {
+				t.Fatalf("preparedCodalPublishedAt() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+

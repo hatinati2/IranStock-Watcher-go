@@ -26,7 +26,7 @@ func TestBrsAPIClientUsesHTTPSStyleQueryContractAndDecodesPage(t *testing.T) {
 			"successful": true, "status": "success",
 			"count_announcement": 1, "count_page": 2, "page": 2,
 			"data": [{
-				"tracing_no": "12345", "l18": "فولاد",
+				"tracing_no": 12345, "l18": "فولاد",
 				"l30": "شرکت آزمایشی", "title": "اطلاعیه جدید",
 				"date_publish": "1405-09-25", "time_publish": "12:30:00",
 				"link": "https://www.codal.ir/report"
@@ -45,7 +45,7 @@ func TestBrsAPIClientUsesHTTPSStyleQueryContractAndDecodesPage(t *testing.T) {
 		t.Fatalf("BrsApi key was not sent as a query parameter: %q", seenKey)
 	}
 	if page.Status != "success" || page.CountPages != 2 || page.CountAnnouncement != 1 ||
-		len(page.Data) != 1 || page.Data[0].TracingNo != "12345" ||
+		len(page.Data) != 1 || string(page.Data[0].TracingNo) != "12345" ||
 		page.Data[0].Title != "اطلاعیه جدید" || page.Data[0].Symbol != "فولاد" {
 		t.Fatalf("unexpected decoded BrsApi page: %#v", page)
 	}

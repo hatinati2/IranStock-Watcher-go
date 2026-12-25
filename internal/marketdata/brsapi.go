@@ -21,13 +21,13 @@ const (
 )
 
 type BrsAPIAnnouncement struct {
-	TracingNo   string `json:"tracing_no"`
-	Symbol      string `json:"l18"`
-	CompanyName string `json:"l30"`
-	Title       string `json:"title"`
-	PublishDate string `json:"date_publish"`
-	PublishTime string `json:"time_publish"`
-	URL         string `json:"link"`
+	TracingNo   StringValue `json:"tracing_no"`
+	Symbol      string      `json:"l18"`
+	CompanyName string      `json:"l30"`
+	Title       string      `json:"title"`
+	PublishDate string      `json:"date_publish"`
+	PublishTime string      `json:"time_publish"`
+	URL         string      `json:"link"`
 }
 
 type BrsAPIAccount struct {
@@ -172,7 +172,7 @@ func (c *BrsAPIClient) FetchCodalPage(
 		payload.Data = []BrsAPIAnnouncement{}
 	}
 	for i := range payload.Data {
-		payload.Data[i].TracingNo = strings.TrimSpace(payload.Data[i].TracingNo)
+		payload.Data[i].TracingNo = StringValue(strings.TrimSpace(string(payload.Data[i].TracingNo)))
 		payload.Data[i].Symbol = strings.TrimSpace(payload.Data[i].Symbol)
 		payload.Data[i].CompanyName = strings.TrimSpace(payload.Data[i].CompanyName)
 		payload.Data[i].Title = strings.TrimSpace(payload.Data[i].Title)
