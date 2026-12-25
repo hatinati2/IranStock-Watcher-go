@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -155,4 +154,3 @@ func (s *Store) DeliveryCounts(ctx context.Context) (pending, sending, failed in
 	return pending, sending, failed, nil
 }
 
-var _ = sql.ErrNoRows

@@ -435,7 +435,7 @@ func (s *Store) Messages(ctx context.Context, limit int) ([]Message, error) {
 		       COALESCE(m.url, ''), m.created_at,
 		       COUNT(d.id),
 		       COALESCE(SUM(CASE WHEN d.status = 'sent' THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN d.status = 'pending' THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN d.status IN ('pending', 'sending') THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(CASE WHEN d.status = 'failed' THEN 1 ELSE 0 END), 0)
 		FROM messages m
 		LEFT JOIN deliveries d ON d.message_id = m.id
@@ -478,7 +478,7 @@ func (s *Store) Messages(ctx context.Context, limit int) ([]Message, error) {
 func (s *Store) PendingDeliveryCount(ctx context.Context) (int, error) {
 	var count int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM deliveries WHERE status = 'pending'`,
+		`SELECT COUNT(*) FROM deliveries WHERE status IN ('pending', 'sending')`,
 	).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count pending deliveries: %w", err)
 	}

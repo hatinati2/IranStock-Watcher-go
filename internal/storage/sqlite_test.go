@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestOpenCreatesManagerSchemaAndDefaults(t *testing.T) {
@@ -142,5 +143,93 @@ func TestOpenRejectsSymlinkDatabasePath(t *testing.T) {
 	}
 	if _, err := Open(context.Background(), link); err == nil {
 		t.Fatal("Open accepted a symlink database path")
+	}
+}
+
+
+func TestDeliveryLeaseRetryAndSentLifecycle(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "deliveries.db")
+	store, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	message := Message{
+		Source: "tsetmc", ExternalID: "delivery-1", Symbol: "فولاد",
+		Title: "توقف نماد", Body: "شرح پیام",
+	}
+	if _, _, err := store.EnqueueMessage(ctx, message, []string{"telegram:@market"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	items, err := store.ClaimDueDeliveries(ctx, now, time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Attempts != 1 || items[0].Message.Title != "توقف نماد" {
+		t.Fatalf("unexpected claimed delivery: %#v", items)
+	}
+	again, err := store.ClaimDueDeliveries(ctx, now.Add(30*time.Second), time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again) != 0 {
+		t.Fatalf("leased delivery was claimed before lease expiry: %#v", again)
+	}
+
+	if err := store.ScheduleDeliveryRetry(ctx, items[0].ID, now.Add(45*time.Second), "temporary network error", false); err != nil {
+		t.Fatal(err)
+	}
+	early, err := store.ClaimDueDeliveries(ctx, now.Add(30*time.Second), time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(early) != 0 {
+		t.Fatalf("retry was claimed too early: %#v", early)
+	}
+	retry, err := store.ClaimDueDeliveries(ctx, now.Add(46*time.Second), time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(retry) != 1 || retry[0].Attempts != 2 {
+		t.Fatalf("retry attempt not claimed: %#v", retry)
+	}
+	if err := store.MarkDeliverySent(ctx, retry[0].ID, now.Add(47*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	pending, sending, failed, err := store.DeliveryCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 || sending != 0 || failed != 0 {
+		t.Fatalf("unexpected final delivery counts: pending=%d sending=%d failed=%d", pending, sending, failed)
+	}
+	if count, err := store.PendingDeliveryCount(ctx); err != nil || count != 0 {
+		t.Fatalf("pending count = %d, err=%v", count, err)
+	}
+}
+
+func TestDeliveryLeaseRecoversAfterWorkerCrash(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "lease.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, _, err := store.EnqueueMessage(ctx, Message{
+		Source: "codal", ExternalID: "lease-1", Symbol: "وبملت", Title: "گزارش",
+	}, []string{"telegram:@codal"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	first, err := store.ClaimDueDeliveries(ctx, now, time.Minute, 1)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first claim = %#v, err=%v", first, err)
+	}
+	second, err := store.ClaimDueDeliveries(ctx, now.Add(61*time.Second), time.Minute, 1)
+	if err != nil || len(second) != 1 || second[0].Attempts != 2 {
+		t.Fatalf("expired lease not recovered: %#v, err=%v", second, err)
 	}
 }
