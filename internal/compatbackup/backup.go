@@ -167,7 +167,7 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	if err != nil {
 		return nil, err
 	}
-	userBotData, _, err := sanitizeUserBotDatabase(userBotData, tempDir)
+	userBotData, _, err = sanitizeUserBotDatabase(userBotData, tempDir)
 	if err != nil {
 		return nil, err
 	}
