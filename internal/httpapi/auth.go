@@ -14,6 +14,7 @@ import (
 
 	"github.com/hatinati2/IranStock-Watcher-go/internal/auth"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
 
 type AuthConfig struct {

@@ -1,0 +1,176 @@
+package collector
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
+)
+
+func TestRunOnceCollectsAndDeduplicatesMarketAndCodalMessages(t *testing.T) {
+	var tsetmcCalls, codalCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/Msg/GetMsgByFlow/0/200":
+			tsetmcCalls.Add(1)
+			_, _ = io.WriteString(w, `{"msg":[
+				{"tseMsgIdn":268111,"dEven":20261225,"hEven":172724,"tseTitle":"توقف نماد فولاد","tseDesc":"به اطلاع می‌رساند...","flow":0}
+			]}`)
+		case "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567":
+			codalCalls.Add(1)
+			_, _ = io.WriteString(w, `{"preparedData":[
+				{"id":901,"symbol":"فولاد","name":"فولاد مبارکه","title":"گزارش فعالیت ماهانه","publishDateTime_Gregorian":"2026-12-25T09:30:00","publishDateTime_DEven":20261225,"mainTableRowID":778899,"hasPDFReport":1,"tracingNo":"123450"}
+			]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "collector.db")
+	store, err := storage.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddWatchItem(ctx, storage.WatchItem{
+		InstrumentCode: "12345678901234567", Symbol: "فولاد", Name: "فولاد مبارکه",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSettings(ctx, map[string]string{
+		"telegram_token": "configured-token",
+		"telegram_tsetmc_channel_id": "@market",
+		"telegram_codal_channel_id": "@codal",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	client := marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api")
+	worker := New(store, client, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	first, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.TSETMCFetched != 1 || first.TSETMCInserted != 1 || first.CodalFetched != 1 || first.CodalInserted != 1 {
+		t.Fatalf("unexpected first cycle: %#v", first)
+	}
+
+	messages, err := store.Messages(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 {
+		t.Fatalf("got %d stored messages, want 2: %#v", len(messages), messages)
+	}
+	pending, err := store.PendingDeliveryCount(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending != 2 {
+		t.Fatalf("got %d pending deliveries, want one per provider route", pending)
+	}
+
+	second, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.TSETMCInserted != 0 || second.CodalInserted != 0 {
+		t.Fatalf("second cycle inserted duplicate messages: %#v", second)
+	}
+	messages, err = store.Messages(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 {
+		t.Fatalf("duplicate collection changed message count: %d", len(messages))
+	}
+	if tsetmcCalls.Load() != 2 || codalCalls.Load() != 2 {
+		t.Fatalf("unexpected upstream call counts: TSETMC=%d Codal=%d", tsetmcCalls.Load(), codalCalls.Load())
+	}
+
+	var status Status
+	found, err := store.GetState(ctx, StatusStateKey, &status)
+	if err != nil || !found {
+		t.Fatalf("collector status not persisted: found=%v err=%v", found, err)
+	}
+	if status.TSETMC.LastSuccessAt.IsZero() || status.Codal.LastSuccessAt.IsZero() ||
+		status.TSETMC.LastInserted != 0 || status.Codal.LastInserted != 0 {
+		t.Fatalf("unexpected persisted collector status: %#v", status)
+	}
+
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := storage.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+
+	restarted := New(reopened, client, nil)
+	restartedStatus, err := restarted.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restartedStatus.TSETMC.LastSuccessAt.IsZero() || restartedStatus.Codal.LastSuccessAt.IsZero() {
+		t.Fatalf("collector status did not survive database reopen: %#v", restartedStatus)
+	}
+}
+
+func TestRunDueHonorsPersistedInterval(t *testing.T) {
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/Msg/GetMsgByFlow/0/200" {
+			http.NotFound(w, r)
+			return
+		}
+		requests.Add(1)
+		_, _ = fmt.Fprint(w, `{"msg":[{"tseMsgIdn":268999,"dEven":20261225,"hEven":1,"tseTitle":"پیام بازار","tseDesc":"متن","flow":0}]}`)
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "due.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SaveSettings(ctx, map[string]string{
+		"poll_interval": "15",
+		"codal_enabled": "0",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"), nil)
+
+	if err := worker.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("RunDue fetched %d times before next poll, want 1", requests.Load())
+	}
+	status, err := worker.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Codal.Enabled {
+		t.Fatal("Codal collector should be disabled by settings")
+	}
+	if !status.TSETMC.NextRunAt.After(time.Now()) {
+		t.Fatalf("TSETMC next-run timestamp was not persisted: %s", status.TSETMC.NextRunAt)
+	}
+}
