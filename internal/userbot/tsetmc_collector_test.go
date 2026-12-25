@@ -127,7 +127,7 @@ func TestTSETMCCollectorStoresButDoesNotQueueStaleOrUndatedMessages(t *testing.T
 		t.Fatal(err)
 	}
 
-	now := time.Now().In(time.FixedZone("Asia/Tehran", 3*3600+30*60))
+	now := time.Now().Add(time.Minute).In(time.FixedZone("Asia/Tehran", 3*3600+30*60))
 	source := &testTSETMCMessageSource{messages: []marketdata.UserBotMarketMessage{
 		tsetmcMessage("1", now.Format("20060102"), now.Format("150405"), "baseline", ""),
 	}}
