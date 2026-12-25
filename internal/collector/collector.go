@@ -588,8 +588,8 @@ func (c *Collector) collectCodalSearch(
 
 		job := backfillJob{
 			item: watchItem, stateKey: stateKey, state: state, seen: seen,
-			totalPages: totalPages,
-			backfillPage: state.BackfillPage,
+			totalPages:               totalPages,
+			backfillPage:             state.BackfillPage,
 			suppressBackfillDelivery: state.BaselineBackfill,
 		}
 		if !foundState {

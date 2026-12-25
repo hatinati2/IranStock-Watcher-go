@@ -207,8 +207,8 @@ func TestCodalSearchProviderUsesPythonGlobalBackfillBudget(t *testing.T) {
 				})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"Total": strconv.Itoa(totalPages * pageSize),
-				"Page": page,
+				"Total":   strconv.Itoa(totalPages * pageSize),
+				"Page":    page,
 				"Letters": letters,
 			})
 		default:
@@ -232,9 +232,9 @@ func TestCodalSearchProviderUsesPythonGlobalBackfillBudget(t *testing.T) {
 		}
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"start_date": "1405/09/01",
-		"send_history": "1",
-		"codal_provider_order": "codal_search,brsapi_codal,tsetmc_prepared_symbol,tsetmc_prepared_global",
+		"start_date":             "1405/09/01",
+		"send_history":           "1",
+		"codal_provider_order":   "codal_search,brsapi_codal,tsetmc_prepared_symbol,tsetmc_prepared_global",
 		"codal_provider_enabled": "codal_search",
 	}); err != nil {
 		t.Fatal(err)

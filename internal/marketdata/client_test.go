@@ -196,7 +196,6 @@ func TestCodalSearchIncludesPythonFiltersAndAcceptsStringTotal(t *testing.T) {
 	}
 }
 
-
 func TestCodal429EnforcesPythonCooldownAndDefault(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
