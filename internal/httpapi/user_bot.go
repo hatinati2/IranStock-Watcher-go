@@ -87,7 +87,7 @@ form{margin:0}.section-note{font-size:12px;color:#77869a;line-height:2}
 <p class="section-note">این مرحله هستهٔ گفت‌وگو، بررسی عضویت و مدیریت نمادهای شخصی را پوشش می‌دهد. جمع‌آوری و ارسال اعلان‌های شخصی TSETMC/کدال، گزارش کاربران و لاگ‌ها و ارسال دستی مدیریتی در مراحل بعدی تطبیق همین قابلیت قرار دارند. پراکسی تونلی در این نسخه فعال نمی‌شود.</p>
 </section>
 </main></body></html>`))
- 
+
 func (s *Server) userBotSettingsGET(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.sessions.load(r)
 	if !ok || !current.Authenticated {

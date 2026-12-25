@@ -70,11 +70,11 @@ func (s *StringValue) UnmarshalJSON(data []byte) error {
 }
 
 type Instrument struct {
-	InsCode   StringValue `json:"insCode"`
-	Symbol    string      `json:"lVal18AFC"`
-	Name      string      `json:"lVal30"`
-	Flow      StringValue `json:"flow"`
-	FlowTitle string      `json:"flowTitle"`
+	InsCode   StringValue     `json:"insCode"`
+	Symbol    string          `json:"lVal18AFC"`
+	Name      string          `json:"lVal30"`
+	Flow      StringValue     `json:"flow"`
+	FlowTitle string          `json:"flowTitle"`
 	ISIN      string          `json:"cIsin"`
 	LastDate  json.RawMessage `json:"lastDate"`
 }
