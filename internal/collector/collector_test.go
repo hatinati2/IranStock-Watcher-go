@@ -48,6 +48,7 @@ func TestRunOnceCollectsAndDeduplicatesMarketAndCodalMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date":                 "1405/09/01",
 		"telegram_token":             "configured-token",
 		"telegram_tsetmc_channel_id": "@market",
 		"telegram_codal_channel_id":  "@codal",
@@ -147,6 +148,7 @@ func TestRunDueHonorsPersistedInterval(t *testing.T) {
 	}
 	defer store.Close()
 	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date":   "1405/09/01",
 		"poll_interval": "15",
 		"codal_enabled": "0",
 	}); err != nil {
@@ -200,6 +202,7 @@ func TestSendHistorySuppressesInitialQueueButNotNewMessages(t *testing.T) {
 	}
 	defer store.Close()
 	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date":                 "1405/09/01",
 		"send_history":               "0",
 		"codal_enabled":              "0",
 		"telegram_token":             "configured-token",
@@ -271,6 +274,7 @@ func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date":      "1405/09/01",
 		"include_keywords": "افزایش سرمایه، مجمع",
 		"exclude_keywords": "لغو, توقف",
 	}); err != nil {
@@ -306,5 +310,69 @@ func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
 	}
 	if !foundTSETMC || !foundCodal {
 		t.Fatalf("unexpected filtered messages: %#v", items)
+	}
+}
+
+
+func TestCollectorAppliesJalaliStartDateInclusivelyToTSETMCAndCodal(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/Msg/GetMsgByFlow/0/200":
+			_, _ = io.WriteString(w, `{"msg":[
+				{"tseMsgIdn":710,"dEven":20261215,"hEven":93000,"tseTitle":"قبل از تاریخ شروع","tseDesc":"قدیمی","flow":0},
+				{"tseMsgIdn":711,"dEven":20261216,"hEven":93000,"tseTitle":"در تاریخ شروع","tseDesc":"مجاز","flow":0},
+				{"tseMsgIdn":712,"dEven":20261225,"hEven":93000,"tseTitle":"بعد از تاریخ شروع","tseDesc":"جدید","flow":0}
+			]}`)
+		case "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567":
+			_, _ = io.WriteString(w, `{"preparedData":[
+				{"id":971,"symbol":"فولاد","title":"گزارش قبل از تاریخ شروع","publishDateTime_Gregorian":"2026-12-15T10:00:00","publishDateTime_DEven":20261215,"tracingNo":"971"},
+				{"id":972,"symbol":"فولاد","title":"گزارش در تاریخ شروع","publishDateTime_Gregorian":"2026-12-16T10:00:00","publishDateTime_DEven":20261216,"tracingNo":"972"},
+				{"id":973,"symbol":"فولاد","title":"گزارش بعد از تاریخ شروع","publishDateTime_Gregorian":"2026-12-25T10:00:00","publishDateTime_DEven":20261225,"tracingNo":"973"}
+			]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "date-cutoff.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.AddWatchItem(ctx, storage.WatchItem{
+		InstrumentCode: "12345678901234567", Symbol: "فولاد", Name: "فولاد مبارکه",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date": "۱۴۰۵/۰۹/۲۵",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"), nil)
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.TSETMCFetched != 3 || result.TSETMCInserted != 2 {
+		t.Fatalf("TSETMC cutoff result = %#v", result)
+	}
+	if result.CodalFetched != 3 || result.CodalInserted != 2 {
+		t.Fatalf("Codal cutoff result = %#v", result)
+	}
+	items, err := store.Messages(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 4 {
+		t.Fatalf("stored %d messages after date cutoff, want 4: %#v", len(items), items)
+	}
+	for _, item := range items {
+		if item.ExternalID == "710" || item.ExternalID == "12345678901234567:971" {
+			t.Fatalf("message before Jalali start date was stored: %#v", item)
+		}
 	}
 }

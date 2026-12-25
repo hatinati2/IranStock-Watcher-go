@@ -63,6 +63,7 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("POST "+basePath+"/logout", s.logoutPOST)
 	s.mux.HandleFunc("GET "+basePath+"/settings", s.settingsGET)
 	s.mux.HandleFunc("POST "+basePath+"/settings", s.settingsPOST)
+	s.mux.HandleFunc("GET "+basePath+"/api/jalali-calendar", s.jalaliCalendarGET)
 	s.mux.HandleFunc("POST "+basePath+"/settings/telegram/test", s.telegramTestPOST)
 	s.mux.HandleFunc("GET "+basePath+"/alerts", s.alertsGET)
 	s.mux.HandleFunc("POST "+basePath+"/alerts/save", s.alertsSavePOST)
@@ -207,7 +208,7 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func writeJSON(w http.ResponseWriter, status int, value response) {
+func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)

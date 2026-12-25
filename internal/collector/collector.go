@@ -13,6 +13,7 @@ import (
 	"time"
 
 	managementalerts "github.com/hatinati2/IranStock-Watcher-go/internal/alerts"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/jalali"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
@@ -274,7 +275,24 @@ func (c *Collector) recordProviderAlert(ctx context.Context, key, title string, 
 	}
 }
 
+
+func (c *Collector) configuredStartDate(settings map[string]string) (time.Time, error) {
+	raw := strings.TrimSpace(settings["start_date"])
+	if raw == "" {
+		return jalali.FromGregorian(c.now()).Gregorian(), nil
+	}
+	value, err := jalali.Parse(raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid Jalali start_date: %w", err)
+	}
+	return value.Gregorian(), nil
+}
+
 func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]string, allowDelivery, allowBackfill bool) (fetched, inserted int, err error) {
+	startDate, err := c.configuredStartDate(settings)
+	if err != nil {
+		return 0, 0, err
+	}
 	messages, err := c.tsetmc.MessagesByFlow(ctx, supervisorFlow, supervisorMessageTop)
 	if err != nil {
 		return 0, 0, err
@@ -290,6 +308,10 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 			continue
 		}
 		body := strings.TrimSpace(message.Body)
+		published, validDate := jalali.ParsePublishedDate(string(message.Date))
+		if !validDate || published.Before(startDate) {
+			continue
+		}
 		if !matchesKeywords(title+" "+body, settings["include_keywords"], settings["exclude_keywords"]) {
 			continue
 		}
@@ -316,6 +338,10 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 }
 
 func (c *Collector) collectCodal(ctx context.Context, settings map[string]string, allowDelivery, allowBackfill bool) (fetched, inserted int, err error) {
+	startDate, err := c.configuredStartDate(settings)
+	if err != nil {
+		return 0, 0, err
+	}
 	items, err := c.store.Watchlist(ctx)
 	if err != nil {
 		return 0, 0, fmt.Errorf("read watchlist for Codal: %w", err)
@@ -354,6 +380,10 @@ func (c *Collector) collectCodal(ctx context.Context, settings map[string]string
 			publishedAt := strings.TrimSpace(filing.PublishDateTimeGregorian)
 			if publishedAt == "" {
 				publishedAt = string(filing.PublishDateTimeDEven)
+			}
+			published, validDate := jalali.ParsePublishedDate(publishedAt)
+			if !validDate || published.Before(startDate) {
+				continue
 			}
 			wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
 				Source: "codal", ExternalID: externalID, Symbol: symbol, Title: title,
