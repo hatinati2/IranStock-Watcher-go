@@ -8,8 +8,8 @@ SERVICE_NAME="iranstock-watcher-go"
 ENV_FILE="/etc/default/${SERVICE_NAME}"
 BINARY="${BIN_DIR}/iranstock-watcher-go"
 
-log() { printf '[iranstock-go-update] %s\\n' "$*"; }
-die() { printf '[iranstock-go-update] ERROR: %s\\n' "$*" >&2; exit 1; }
+log() { printf '[iranstock-go-update] %s\n' "$*"; }
+die() { printf '[iranstock-go-update] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run as root: sudo bash ${APP_DIR}/update.sh"
 [[ -d "${APP_DIR}/.git" ]] || die "Source repository not found: ${APP_DIR}"
@@ -61,10 +61,10 @@ mv -f "$new_binary" "$BINARY"
 
 # Migrate defaults from older releases without overwriting custom settings.
 if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
-    sed -i 's/^HTTP_ADDR=127\\.0\\.0\\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
+    sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
 fi
 if ! grep -q '^PANEL_PATH=' "$ENV_FILE"; then
-    printf '\\nPANEL_PATH=/iranstock\\n' >> "$ENV_FILE"
+    printf '\nPANEL_PATH=/iranstock\n' >> "$ENV_FILE"
 fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
