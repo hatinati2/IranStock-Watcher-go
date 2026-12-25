@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -168,6 +167,3 @@ func sleepContext(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-func formatRetryAfter(value time.Duration) string {
-	return strconv.Itoa(int(value.Seconds()))
-}

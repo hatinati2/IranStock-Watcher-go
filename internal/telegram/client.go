@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -202,4 +201,3 @@ func truncateRunes(value string, limit int) string {
 	return string(runes[:limit])
 }
 
-var _ = errors.Is

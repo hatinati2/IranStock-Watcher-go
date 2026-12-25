@@ -14,6 +14,7 @@ import (
 	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/httpapi"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
+	"github.com/hatinati2/IranStock-Watcher-go/internal/telegram"
 )
 
 func main() {
@@ -74,8 +75,19 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	worker := collector.New(database, nil, logger)
-	go worker.Run(ctx)
+	collectionWorker := collector.New(database, nil, logger)
+	deliveryWorker := telegram.NewWorker(database, nil, logger)
+
+	var workers sync.WaitGroup
+	workers.Add(2)
+	go func() {
+		defer workers.Done()
+		collectionWorker.Run(ctx)
+	}()
+	go func() {
+		defer workers.Done()
+		deliveryWorker.Run(ctx)
+	}()
 
 	serverErrors := make(chan error, 1)
 	go func() {
@@ -92,8 +104,12 @@ func main() {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP server stopped unexpectedly", "error", err)
+			stop()
+			workers.Wait()
 			os.Exit(1)
 		}
+		stop()
+		workers.Wait()
 	case <-ctx.Done():
 		logger.Info("shutdown signal received")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -106,6 +122,7 @@ func main() {
 			}
 			os.Exit(1)
 		}
+		workers.Wait()
 		logger.Info("HTTP server stopped")
 	}
 }
