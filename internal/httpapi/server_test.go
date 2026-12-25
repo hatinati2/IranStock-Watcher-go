@@ -502,7 +502,6 @@ func TestMessagesPageRequiresAuthentication(t *testing.T) {
 	}
 }
 
-
 func TestTSETMCSymbolSearchAndAddToWatchlist(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/Instrument/GetInstrumentSearch/فولاد") {
