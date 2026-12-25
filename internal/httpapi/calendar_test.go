@@ -31,7 +31,7 @@ func TestSettingsPageRendersServerSideJalaliCalendarAndDateSelection(t *testing.
 		"آذر ۱۴۰۵",
 		"شنبه",
 		"جمعه",
-		"value=\\\"1405/09/25\\\"",
+		"value=\"1405/09/25\"",
 		"date=1405%2F09%2F25",
 		"تقویم کاملاً شمسی است",
 	} {
@@ -49,7 +49,7 @@ func TestSettingsPageRendersServerSideJalaliCalendarAndDateSelection(t *testing.
 	selectedRec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(selectedRec, selected)
 	if selectedRec.Code != http.StatusOK ||
-		!strings.Contains(selectedRec.Body.String(), "value=\\\"1405/10/01\\\"") ||
+		!strings.Contains(selectedRec.Body.String(), "value=\"1405/10/01\"") ||
 		!strings.Contains(selectedRec.Body.String(), "آذر ۱۴۰۵") {
 		t.Fatalf("selected day/month navigation failed: status=%d body=%s",
 			selectedRec.Code, selectedRec.Body.String())
