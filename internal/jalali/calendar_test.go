@@ -92,24 +92,24 @@ func TestFormatCodalDateTimeMatchesPythonJalaliText(t *testing.T) {
 		want  string
 	}{
 		{
-			name: "Gregorian date and full time",
+			name:  "Gregorian date and full time",
 			input: "2026-12-25T09:30:45",
-			want: "۱۴۰۵/۱۰/۰۴ ۰۹:۳۰:۴۵",
+			want:  "۱۴۰۵/۱۰/۰۴ ۰۹:۳۰:۴۵",
 		},
 		{
-			name: "Jalali Persian digits and short time",
+			name:  "Jalali Persian digits and short time",
 			input: "۱۴۰۵/۰۹/۰۴ ۸:۰۵",
-			want: "۱۴۰۵/۰۹/۰۴ ۰۸:۰۵:۰۰",
+			want:  "۱۴۰۵/۰۹/۰۴ ۰۸:۰۵:۰۰",
 		},
 		{
-			name: "compact Gregorian date",
+			name:  "compact Gregorian date",
 			input: "20261225",
-			want: "۱۴۰۵/۱۰/۰۴",
+			want:  "۱۴۰۵/۱۰/۰۴",
 		},
 		{
-			name: "invalid date keeps normalized Persian digits",
+			name:  "invalid date keeps normalized Persian digits",
 			input: "تاریخ نامعتبر 2026",
-			want: "تاریخ نامعتبر ۲۰۲۶",
+			want:  "تاریخ نامعتبر ۲۰۲۶",
 		},
 	}
 	for _, test := range tests {

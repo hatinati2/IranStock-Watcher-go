@@ -233,11 +233,11 @@ func (c *TSETMCClient) CodalByInsCode(ctx context.Context, top int, instrumentCo
 }
 
 type CodalLetter struct {
-	TracingNo     StringValue `json:"TracingNo"`
-	Symbol        string      `json:"Symbol"`
-	CompanyName   string      `json:"CompanyName"`
-	Title         string      `json:"Title"`
-	LetterCode    string      `json:"LetterCode"`
+	TracingNo                StringValue `json:"TracingNo"`
+	Symbol                   string      `json:"Symbol"`
+	CompanyName              string      `json:"CompanyName"`
+	Title                    string      `json:"Title"`
+	LetterCode               string      `json:"LetterCode"`
 	PublishDate              string      `json:"PublishDateTime"`
 	SentDate                 string      `json:"SentDateTime"`
 	PublishDateTimeGregorian StringValue `json:"publishDateTime_Gregorian"`
@@ -245,9 +245,9 @@ type CodalLetter struct {
 	Published                StringValue `json:"published"`
 	Sent                     StringValue `json:"sent"`
 	URL                      string      `json:"Url"`
-	PDFURL        string      `json:"PdfUrl"`
-	ExcelURL      string      `json:"ExcelUrl"`
-	AttachmentURL string      `json:"AttachmentUrl"`
+	PDFURL                   string      `json:"PdfUrl"`
+	ExcelURL                 string      `json:"ExcelUrl"`
+	AttachmentURL            string      `json:"AttachmentUrl"`
 }
 
 type CodalSearchResult struct {

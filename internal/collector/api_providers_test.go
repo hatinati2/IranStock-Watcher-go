@@ -311,24 +311,24 @@ func TestCodalLetterPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
 		want    string
 	}{
 		{
-			name: "primary publish date takes precedence",
+			name:    "primary publish date takes precedence",
 			payload: `{"PublishDateTime":"2026-12-25","SentDateTime":"2026-12-24","publishDateTime_Gregorian":"2026-12-23"}`,
-			want: "2026-12-25",
+			want:    "2026-12-25",
 		},
 		{
-			name: "sent date is used when publish date is empty",
+			name:    "sent date is used when publish date is empty",
 			payload: `{"PublishDateTime":"","SentDateTime":"1405/09/04"}`,
-			want: "1405/09/04",
+			want:    "1405/09/04",
 		},
 		{
-			name: "Gregorian alias is used when primary fields are absent",
+			name:    "Gregorian alias is used when primary fields are absent",
 			payload: `{"publishDateTime_Gregorian":"2026-12-25T09:30:00","sentDateTime_Gregorian":"2026-12-24"}`,
-			want: "2026-12-25T09:30:00",
+			want:    "2026-12-25T09:30:00",
 		},
 		{
-			name: "numeric legacy published field is decoded",
+			name:    "numeric legacy published field is decoded",
 			payload: `{"published":20261225}`,
-			want: "20261225",
+			want:    "20261225",
 		},
 	}
 	for _, test := range tests {
