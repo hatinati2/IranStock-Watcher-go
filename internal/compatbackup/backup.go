@@ -163,11 +163,11 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	if err != nil {
 		return nil, err
 	}
-	userBotData, userBotExists, err := snapshotOrCreateUserBotDB(ctx, cfg.UserBotDBPath, tempDir)
+	userBotData, _, err := snapshotOrCreateUserBotDB(ctx, cfg.UserBotDBPath, tempDir)
 	if err != nil {
 		return nil, err
 	}
-	userBotData, userCount, err := sanitizeUserBotDatabase(userBotData, tempDir)
+	userBotData, _, err := sanitizeUserBotDatabase(userBotData, tempDir)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +181,10 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 		return nil, fmt.Errorf("read Python user-bot configuration: %w", err)
 	}
 	if configExists {
+		configBytes, err = repointUserBotConfig(configBytes, cfg.UserBotDBPath)
+		if err != nil {
+			return nil, fmt.Errorf("normalize Python user-bot configuration: %w", err)
+		}
 		members[UserBotConfigMember] = configBytes
 	}
 	panelEnv, err := buildPythonPanelEnvironment(cfg)
@@ -209,8 +213,6 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 			"user_bot_database":                true,
 			"manager_environment":              true,
 			"user_bot_credentials_and_channel": configExists,
-			"user_bot_data_available":          userCount > 0,
-			"user_bot_database_was_present":    userBotExists,
 		},
 		Files: make(map[string]FileDigest, len(members)),
 	}
@@ -273,8 +275,8 @@ func (cfg Config) validatePaths() error {
 		"restore root":                  cfg.RestoreRoot,
 	}
 	for name, path := range paths {
-		if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {
-			return backupError("مسیر " + name + " باید مطلق و غیرخالی باشد.")
+		if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) || hasControlChars(path) || len(path) > 4096 {
+			return backupError("مسیر " + name + " باید مطلق، غیرخالی و بدون نویسهٔ کنترلی باشد.")
 		}
 		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			return backupError("مسیر " + name + " نباید پیوند نمادین باشد.")
@@ -326,7 +328,7 @@ func buildPythonPanelEnvironment(cfg Config) (map[string]string, error) {
 		"DB_PATH": managerPath, "TZ": tz, "USER_BOT_DB_PATH": userBotPath,
 	}
 	for key, value := range values {
-		if len(value) > 4096 || strings.ContainsAny(value, "\r\n\x00") {
+		if len(value) > 4096 || hasControlChars(value) {
 			return nil, backupError("مقدار " + key + " برای قالب بک‌آپ قابل ذخیره‌سازی امن نیست.")
 		}
 	}
@@ -419,6 +421,15 @@ func systemdQuote(value string) string {
 
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", " '\\''") + "'"
+}
+
+func hasControlChars(value string) bool {
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(value string, limit int) string {

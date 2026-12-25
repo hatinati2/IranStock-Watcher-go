@@ -72,6 +72,7 @@ APIهای TSETMC و کدال عمومی و بدون SLA هستند. خطای د�
 - در دیتابیس user-bot، کاربران به `pending` برمی‌گردند، رکوردهای عضویت، candidateها و state موقت پاک می‌شوند و تحویل‌های pending به `skipped` می‌روند. پس از اجرای دوبارهٔ Python، عضویت‌ها باید مجدداً بررسی شوند.
 - پیام‌ها، واچ‌لیست، تنظیمات و تاریخچه‌های sent/failed حفظ می‌شوند.
 - اگر Go منبع user-bot نداشته باشد، خروجی یک دیتابیس خالی با schema مورد نیاز Python ایجاد می‌کند؛ بدون فایل تنظیمات حاوی token/channel، اجرای user-bot در Python نیازمند پیکربندی جداست.
+- تست CI از snapshot ثابت `full_backup.py` با upstream commit `0e4d531a5d2f78b39f6c95e7b9af9723e215a741` استفاده می‌کند: exporter رسمی Python بک‌آپ ورودی را می‌سازد و reader رسمی Python خروجی Go را اعتبارسنجی می‌کند. اجرای production به Python وابسته نیست؛ فایل‌های مرجع فقط testdata هستند.
 - Python و Go دو کد اجرایی و systemd unit متفاوت‌اند. ZIP شامل executable، محیط Python، Go toolchain، کتابخانه‌های سیستم و unitهای systemd نیست؛ روی مقصد باید نسخهٔ برنامه و سرویس متناظر از قبل نصب باشد.
 
 **محدودیت قالب Python:** متغیر `PANEL_PATH` برای Export باید یک بخش ۸ تا ۱۲۸ نویسه‌ای از حروف لاتین، رقم، dash یا underscore باشد. مسیرهای چندبخشی و دارای نقطه/tilde با regex بازیابی Full Backup نسخهٔ Python سازگار نیستند.

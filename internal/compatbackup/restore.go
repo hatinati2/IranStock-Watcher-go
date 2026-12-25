@@ -57,11 +57,9 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 		return RestoreResult{}, err
 	}
 	configData, hasConfig := contents.files[UserBotConfigMember]
-	if hasConfig {
-		configData, err = repointUserBotConfig(configData, cfg.UserBotDBPath)
-		if err != nil {
-			return RestoreResult{}, err
-		}
+	configData, err = repointUserBotConfig(configData, cfg.UserBotDBPath)
+	if err != nil {
+		return RestoreResult{}, err
 	}
 
 	if err := os.MkdirAll(cfg.RestoreRoot, 0o700); err != nil {
@@ -83,15 +81,13 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 	result := RestoreResult{
 		StageID: filepath.Base(stageDir), StageDir: stageDir,
 		ManagerDBStagePath: filepath.Join(stageDir, "restore-manager.sqlite3"),
-		UserBotDBStagePath: filepath.Join(stageDir, "restore-user-bot.sqlite3"),
-		GoEnvStagePath:     filepath.Join(stageDir, "iranstock-watcher-go.env"),
-		ApplyScriptPath:    filepath.Join(stageDir, "apply-restore.sh"),
+		UserBotDBStagePath:     filepath.Join(stageDir, "restore-user-bot.sqlite3"),
+		UserBotConfigStagePath: filepath.Join(stageDir, "restore-user-bot.env"),
+		GoEnvStagePath:         filepath.Join(stageDir, "iranstock-watcher-go.env"),
+		ApplyScriptPath:        filepath.Join(stageDir, "apply-restore.sh"),
 		CreatedAt:          contents.manifest.CreatedAt,
 		AppVersion:         contents.manifest.AppVersion,
 		HasUserBotConfig:   hasConfig,
-	}
-	if hasConfig {
-		result.UserBotConfigStagePath = filepath.Join(stageDir, "restore-user-bot.env")
 	}
 	cleanup := func() { _ = os.RemoveAll(stageDir) }
 	files := map[string][]byte{
@@ -105,11 +101,9 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 			return RestoreResult{}, err
 		}
 	}
-	if hasConfig {
-		if err := writeExclusive(result.UserBotConfigStagePath, configData, 0o600); err != nil {
-			cleanup()
-			return RestoreResult{}, err
-		}
+	if err := writeExclusive(result.UserBotConfigStagePath, configData, 0o600); err != nil {
+		cleanup()
+		return RestoreResult{}, err
 	}
 	script := renderApplyScript(result, cfg)
 	if err := writeExclusive(result.ApplyScriptPath, []byte(script), 0o700); err != nil {
@@ -144,7 +138,7 @@ func decodePythonEnvironment(raw []byte) (map[string]string, error) {
 		"DB_PATH": true, "TZ": true, "USER_BOT_DB_PATH": true,
 	}
 	for key, value := range values {
-		if !allowed[key] || len(value) > 4096 || strings.ContainsAny(value, "\r\n\x00") {
+		if !allowed[key] || len(value) > 4096 || hasControlChars(value) {
 			return nil, backupError("متغیر محیطی " + key + " در بک‌آپ Python مجاز نیست.")
 		}
 	}
@@ -182,13 +176,8 @@ func decodePythonEnvironment(raw []byte) (map[string]string, error) {
 }
 
 func renderGoEnvironment(pythonEnv map[string]string, cfg Config) ([]byte, error) {
-	host := "0.0.0.0"
-	if addr := strings.TrimSpace(cfg.CurrentEnv["HTTP_ADDR"]); addr != "" {
-		if currentHost, _, err := net.SplitHostPort(addr); err == nil && currentHost != "" {
-			host = currentHost
-		}
-	}
-	goAddr := net.JoinHostPort(host, pythonEnv["APP_PORT"])
+	// The panel listener is intentionally bound to all IPv4 interfaces.
+	goAddr := net.JoinHostPort("0.0.0.0", pythonEnv["APP_PORT"])
 	values := map[string]string{
 		"HTTP_ADDR":                   goAddr,
 		"PANEL_PATH":                  pythonEnv["PANEL_PATH"],
@@ -209,7 +198,7 @@ func renderGoEnvironment(pythonEnv map[string]string, cfg Config) ([]byte, error
 	var output strings.Builder
 	for _, key := range keys {
 		value := values[key]
-		if strings.ContainsAny(value, "\r\n\x00") || len(value) > 4096 {
+		if hasControlChars(value) || len(value) > 4096 {
 			return nil, backupError("مقدار متغیر " + key + " برای فایل محیطی Go معتبر نیست.")
 		}
 		output.WriteString(key)
@@ -224,7 +213,14 @@ func repointUserBotConfig(data []byte, dbPath string) ([]byte, error) {
 	if !utf8.Valid(data) {
 		return nil, backupError("فایل تنظیمات ربات کاربران با UTF-8 معتبر نیست.")
 	}
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	normalized := strings.ReplaceAll(string(data), "\r\n", "\n")
+	lines := []string(nil)
+	if normalized != "" {
+		lines = strings.Split(normalized, "\n")
+		if strings.HasSuffix(normalized, "\n") {
+			lines = lines[:len(lines)-1]
+		}
+	}
 	result := make([]string, 0, len(lines)+1)
 	replaced := false
 	for _, line := range lines {
@@ -234,14 +230,14 @@ func repointUserBotConfig(data []byte, dbPath string) ([]byte, error) {
 			}
 			result = append(result, "USER_BOT_DB_PATH="+dbPath)
 			replaced = true
-		} else if strings.TrimSpace(line) != "" || len(result) > 0 {
+		} else {
 			result = append(result, line)
 		}
 	}
 	if !replaced {
 		result = append(result, "USER_BOT_DB_PATH="+dbPath)
 	}
-	return []byte(strings.TrimRight(strings.Join(result, "\n"), "\n") + "\n"), nil
+	return []byte(strings.Join(result, "\n") + "\n"), nil
 }
 
 func renderApplyScript(result RestoreResult, cfg Config) string {
@@ -253,12 +249,9 @@ func renderApplyScript(result RestoreResult, cfg Config) string {
 	service := shellQuote(cfg.ServiceName)
 	user := shellQuote(cfg.ServiceUser)
 	group := shellQuote(cfg.ServiceGroup)
-	configInstall := "rm -f -- " + configTarget + "\n"
-	if result.HasUserBotConfig {
-		configInstall = "install -o " + user + " -g " + group + " -m 0600 " +
-			shellQuote(result.UserBotConfigStagePath) + " \"$CONFIG_NEW\"\n" +
-			"mv -f -- \"$CONFIG_NEW\" \"$ENV_CONFIG_TARGET\"\n"
-	}
+	configInstall := "install -o " + user + " -g " + group + " -m 0600 " +
+		shellQuote(result.UserBotConfigStagePath) + " \"$CONFIG_NEW\"\n" +
+		"mv -f -- \"$CONFIG_NEW\" \"$ENV_CONFIG_TARGET\"\n"
 	return "#!/usr/bin/env bash\nset -Eeuo pipefail\n\n" +
 		"[[ \"${EUID}\" -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }\n" +
 		"STAGE=" + stage + "\n" +
@@ -320,6 +313,10 @@ func prepareManagerDatabase(raw []byte, tempDir string) ([]byte, error) {
 	if _, err := db.Exec("INSERT INTO state(key,value) VALUES('monitor_enabled','false') ON CONFLICT(key) DO UPDATE SET value='false'"); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("disable auto-resume monitor state: %w", err)
+	}
+	if _, err := db.Exec("INSERT INTO state(key,value) VALUES('alerts_user_bot_expected_running','false') ON CONFLICT(key) DO UPDATE SET value='false'"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("disable restored user-bot running expectation: %w", err)
 	}
 	if _, err := db.Exec("PRAGMA journal_mode=DELETE"); err != nil {
 		_ = db.Close()

@@ -4,22 +4,24 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/auth"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 	_ "modernc.org/sqlite"
 )
 
-func TestGoExportUsesPythonFullBackupV1LayoutAndCanBeStagedAgain(t *testing.T) {
+func TestGoExportUsesPythonFullBackupV1LayoutAndPythonReaderAcceptsIt(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	managerPath := filepath.Join(root, "iranstock.db")
@@ -69,11 +71,12 @@ func TestGoExportUsesPythonFullBackupV1LayoutAndCanBeStagedAgain(t *testing.T) {
 	if manifest.Format != "iranstock-full-instance" || manifest.Version != 1 {
 		t.Fatalf("unexpected compatible manifest: %#v", manifest)
 	}
-	if manifest.Contains["user_bot_database_was_present"] {
-		t.Fatal("expected a schema-compatible empty user-bot DB for a Go-only install")
-	}
-	if manifest.Contains["user_bot_data_available"] {
-		t.Fatal("empty user-bot DB unexpectedly claims to contain users")
+	if len(manifest.Contains) != 4 ||
+		!manifest.Contains["manager_database"] ||
+		!manifest.Contains["user_bot_database"] ||
+		!manifest.Contains["manager_environment"] ||
+		manifest.Contains["user_bot_credentials_and_channel"] {
+		t.Fatalf("manifest contains fields do not match Python v1 contract: %#v", manifest.Contains)
 	}
 
 	files := unzipMembers(t, raw)
@@ -90,28 +93,57 @@ func TestGoExportUsesPythonFullBackupV1LayoutAndCanBeStagedAgain(t *testing.T) {
 		t.Fatal("Python-compatible environment lacks USER_BOT_DB_PATH")
 	}
 
+	archivePath := filepath.Join(root, "go-export.zip")
+	if err := os.WriteFile(archivePath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pythonOutput := runPythonReference(t, "validate_backup.py", archivePath)
+	var pythonValidation struct {
+		Format   string          `json:"format"`
+		Version  int             `json:"version"`
+		Files    []string        `json:"files"`
+		Contains map[string]bool `json:"contains"`
+	}
+	if err := json.Unmarshal(pythonOutput, &pythonValidation); err != nil {
+		t.Fatalf("Python reference reader returned invalid JSON: %v: %s", err, pythonOutput)
+	}
+	if pythonValidation.Format != Format || pythonValidation.Version != Version ||
+		len(pythonValidation.Files) != 4 || len(pythonValidation.Contains) != 4 {
+		t.Fatalf("Python reference reader rejected Go's contract: %#v", pythonValidation)
+	}
+
 	stageCfg := testConfig(filepath.Join(root, "target"), filepath.Join(root, "target", "iranstock.db"))
 	staged, err := StagePythonBackup(ctx, raw, stageCfg)
 	if err != nil {
 		t.Fatalf("Go-exported ZIP cannot be re-imported: %v", err)
 	}
-	if _, err := os.Stat(staged.ManagerDBStagePath); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(staged.UserBotDBStagePath); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{staged.ManagerDBStagePath, staged.UserBotDBStagePath, staged.UserBotConfigStagePath} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("expected staging file %q: %v", path, err)
+		}
 	}
 	if staged.HasUserBotConfig {
 		t.Fatal("Go-only backup should not invent a Python bot token/config")
+	}
+	configBytes, err := os.ReadFile(staged.UserBotConfigStagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(configBytes), "USER_BOT_DB_PATH="+stageCfg.UserBotDBPath) ||
+		strings.Contains(string(configBytes), "USER_BOT_TOKEN=") {
+		t.Fatalf("missing-config compatibility stub is unsafe or incomplete: %s", configBytes)
 	}
 	script, err := os.ReadFile(staged.ApplyScriptPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(script), "systemctl stop") || !strings.Contains(string(script), "pre-restore") {
-		t.Fatalf("offline apply script missing stop/rollback protection: %s", script)
+	if !strings.Contains(string(script), "systemctl stop") ||
+		!strings.Contains(string(script), "pre-restore") ||
+		!strings.Contains(string(script), "restore-user-bot.env") {
+		t.Fatalf("offline apply script missing stop/rollback/config installation: %s", script)
 	}
 }
+
 
 func TestPythonFullBackupCanBeImportedIntoGoAndPreservesDormantUserBotData(t *testing.T) {
 	ctx := context.Background()
@@ -151,12 +183,26 @@ func TestPythonFullBackupCanBeImportedIntoGoAndPreservesDormantUserBotData(t *te
 		"HTTP_ADDR=\"0.0.0.0:8085\"",
 		"PANEL_PATH=\"/private-panel-path\"",
 		"ADMIN_USER=\"secret-admin\"",
-		"SESSION_SECRET=\"secret-session-value-0123456789abcdef\"",
 		"DB_PATH=\"" + managerTarget + "\"",
 	} {
 		if !strings.Contains(env, expected) {
 			t.Fatalf("Go environment does not map Python settings %q:\n%s", expected, env)
 		}
+	}
+
+	var restoredSessionSecret string
+	for _, line := range strings.Split(env, "\n") {
+		if strings.HasPrefix(line, "SESSION_SECRET=") {
+			value, err := strconv.Unquote(strings.TrimPrefix(line, "SESSION_SECRET="))
+			if err != nil {
+				t.Fatalf("SESSION_SECRET is not safely quoted: %v", err)
+			}
+			restoredSessionSecret = value
+			break
+		}
+	}
+	if len(restoredSessionSecret) < 32 || restoredSessionSecret == "secret-session-value" {
+		t.Fatalf("weak Python session secret was not rotated for Go: %q", restoredSessionSecret)
 	}
 
 	configBytes, err := os.ReadFile(result.UserBotConfigStagePath)
@@ -201,6 +247,24 @@ func TestPythonFullBackupCanBeImportedIntoGoAndPreservesDormantUserBotData(t *te
 	if deliveryStatus != "skipped" {
 		t.Fatalf("pending market delivery should be suppressed after restore, got %q", deliveryStatus)
 	}
+	var monitorEnabled, userBotExpected string
+	if err := managerSQL.QueryRow("SELECT value FROM state WHERE key='monitor_enabled'").Scan(&monitorEnabled); err != nil {
+		t.Fatal(err)
+	}
+	if err := managerSQL.QueryRow("SELECT value FROM state WHERE key='alerts_user_bot_expected_running'").Scan(&userBotExpected); err != nil {
+		t.Fatal(err)
+	}
+	if monitorEnabled != "false" || userBotExpected != "false" {
+		t.Fatalf("restored workers should remain stopped: monitor=%q user_bot=%q", monitorEnabled, userBotExpected)
+	}
+	var alertStatus, alertError string
+	var alertAttempts int
+	if err := managerSQL.QueryRow("SELECT status,attempts,last_error FROM alert_outbox").Scan(&alertStatus, &alertAttempts, &alertError); err != nil {
+		t.Fatal(err)
+	}
+	if alertStatus != "skipped" || alertAttempts != 1 || !strings.Contains(alertError, "suppressed") {
+		t.Fatalf("pending manager alert was not safely suppressed: %s/%d %q", alertStatus, alertAttempts, alertError)
+	}
 	_ = managerSQL.Close()
 
 	userDB, err := sql.Open("sqlite", result.UserBotDBStagePath)
@@ -233,6 +297,96 @@ func TestPythonFullBackupCanBeImportedIntoGoAndPreservesDormantUserBotData(t *te
 		t.Fatalf("unexpected imported user-bot state: users=%d symbols=%d memberships=%d access=%s deliveries=%d/%s",
 			users, symbols, memberships, accessState, userDeliveries, userDeliveryStatus)
 	}
+
+	// Simulate the installed Go paths after applying staging, then export again.
+	roundTripRoot := filepath.Join(root, "roundtrip-go")
+	if err := os.MkdirAll(roundTripRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	roundTripManagerPath := filepath.Join(roundTripRoot, "iranstock.db")
+	roundTripUserPath := filepath.Join(roundTripRoot, "user-bot.sqlite3")
+	roundTripConfigPath := filepath.Join(roundTripRoot, "user-bot.env")
+	managerSnapshot, err := storage.SnapshotSQLiteFile(ctx, result.ManagerDBStagePath, roundTripRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userSnapshot, err := storage.SnapshotSQLiteFile(ctx, result.UserBotDBStagePath, roundTripRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configForRoundTrip, err := os.ReadFile(result.UserBotConfigStagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for target, data := range map[string][]byte{
+		roundTripManagerPath: managerSnapshot,
+		roundTripUserPath: userSnapshot,
+		roundTripConfigPath: configForRoundTrip,
+	} {
+		if err := os.WriteFile(target, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roundTripStore, err := storage.Open(ctx, roundTripManagerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTripCfg := testConfig(roundTripRoot, roundTripManagerPath)
+	roundTripCfg.DataDir = roundTripRoot
+	roundTripCfg.UserBotDBPath = roundTripUserPath
+	roundTripCfg.UserBotConfigPath = roundTripConfigPath
+	roundTripZIP, err := CreatePythonCompatibleBackup(ctx, roundTripStore, roundTripCfg)
+	if err != nil {
+		_ = roundTripStore.Close()
+		t.Fatalf("Go could not re-export the Python user-bot sidecar: %v", err)
+	}
+	if err := roundTripStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+	roundTripArchivePath := filepath.Join(roundTripRoot, "roundtrip-go.zip")
+	if err := os.WriteFile(roundTripArchivePath, roundTripZIP, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pythonOutput := runPythonReference(t, "validate_backup.py", roundTripArchivePath)
+	var pythonValidation struct {
+		Format   string          `json:"format"`
+		Version  int             `json:"version"`
+		Files    []string        `json:"files"`
+		Contains map[string]bool `json:"contains"`
+	}
+	if err := json.Unmarshal(pythonOutput, &pythonValidation); err != nil {
+		t.Fatalf("Python could not validate the Go re-export: %v: %s", err, pythonOutput)
+	}
+	if !pythonValidation.Contains["user_bot_credentials_and_channel"] ||
+		len(pythonValidation.Files) != 5 {
+		t.Fatalf("Go re-export did not retain the user-bot config member: %#v", pythonValidation)
+	}
+	roundTripFiles := unzipMembers(t, roundTripZIP)
+	roundTripConfigText := string(roundTripFiles[UserBotConfigMember])
+	if !strings.Contains(roundTripConfigText, "USER_BOT_TOKEN=654321:USERBOT_SECRET_TOKEN") {
+		t.Fatal("Python user-bot token/config was lost during Go -> Python re-export")
+	}
+	if !strings.Contains(roundTripConfigText, "USER_BOT_DB_PATH="+roundTripUserPath) {
+		t.Fatalf("Go re-export retained the old Python database path: %s", roundTripConfigText)
+	}
+	roundTripUserDB, err := sql.Open("sqlite", filepath.Join(roundTripRoot, "user-bot.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTripUsers, roundTripSymbols int
+	if err := roundTripUserDB.QueryRow("SELECT COUNT(*) FROM user_bot_users").Scan(&roundTripUsers); err != nil {
+		_ = roundTripUserDB.Close()
+		t.Fatal(err)
+	}
+	if err := roundTripUserDB.QueryRow("SELECT COUNT(*) FROM user_bot_symbols WHERE telegram_user_id=998877665").Scan(&roundTripSymbols); err != nil {
+		_ = roundTripUserDB.Close()
+		t.Fatal(err)
+	}
+	_ = roundTripUserDB.Close()
+	if roundTripUsers != 1 || roundTripSymbols != 1 {
+		t.Fatalf("Python user-bot records were lost after the full round trip: users=%d symbols=%d", roundTripUsers, roundTripSymbols)
+	}
+
 	liveAfter, err := os.ReadFile(managerTarget)
 	if err != nil {
 		t.Fatal(err)
@@ -273,29 +427,62 @@ func TestEmptyPythonUserBotDatabaseHasRequiredFullBackupTables(t *testing.T) {
 
 func buildPythonFullBackupFixture(t *testing.T, root string) []byte {
 	t.Helper()
-	ctx := context.Background()
 	managerPath := filepath.Join(root, "python-manager.sqlite3")
-	store, err := storage.Open(ctx, managerPath)
+	manager, err := sql.Open("sqlite", managerPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveSettings(ctx, map[string]string{
-		"telegram_token":             "123456:MANAGER_SECRET_TOKEN",
-		"telegram_tsetmc_channel_id": "@observer_secret",
-		"telegram_codal_channel_id":  "@codal_secret",
-	}); err != nil {
-		t.Fatal(err)
+	manager.SetMaxOpenConns(1)
+	managerSchema := []string{
+		"CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+		"CREATE TABLE watchlist (ins_code TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT DEFAULT '', flow TEXT DEFAULT '', added_at TEXT NOT NULL)",
+		"CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+		"CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, external_id TEXT NOT NULL, symbol TEXT NOT NULL, title TEXT NOT NULL, body TEXT DEFAULT '', published_at TEXT DEFAULT '', url TEXT DEFAULT '', created_at TEXT NOT NULL, UNIQUE(source,external_id))",
+		"CREATE TABLE deliveries (id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER NOT NULL, destination TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL DEFAULT 0, last_error TEXT DEFAULT '', sent_at TEXT DEFAULT '', UNIQUE(message_id,destination), FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)",
+		"CREATE INDEX idx_messages_created ON messages(id DESC)",
+		"CREATE INDEX idx_deliveries_pending ON deliveries(status,next_attempt)",
+		"CREATE TABLE alert_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, event_key TEXT NOT NULL, severity TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL DEFAULT 0, sent_at TEXT DEFAULT '', last_error TEXT DEFAULT '')",
+		"CREATE INDEX idx_alert_outbox_pending ON alert_outbox(status,next_attempt,id)",
 	}
-	if _, _, err := store.EnqueueMessage(ctx, storage.Message{
-		Source: "tsetmc", ExternalID: "event-1", Symbol: "فولاد", Title: "عنوان محفوظ",
-	}, []string{"telegram:@observer_secret"}); err != nil {
-		t.Fatal(err)
+	for _, statement := range managerSchema {
+		if _, err := manager.Exec(statement); err != nil {
+			_ = manager.Close()
+			t.Fatal(err)
+		}
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	managerBytes, err := storage.SnapshotSQLiteFile(ctx, managerPath, root)
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err = manager.Exec("INSERT INTO settings(key,value) VALUES('telegram_token','123456:MANAGER_SECRET_TOKEN'),('telegram_tsetmc_channel_id','@observer_secret'),('telegram_codal_channel_id','@codal_secret'),('telegram_proxy','socks5://backup-user:backup-password@example.test:1080')")
 	if err != nil {
+		_ = manager.Close()
+		t.Fatal(err)
+	}
+	if _, err := manager.Exec("INSERT INTO watchlist(ins_code,symbol,name,flow,added_at) VALUES('ins-1','فولاد','فولاد مبارکه','بورس',?)", now); err != nil {
+		_ = manager.Close()
+		t.Fatal(err)
+	}
+	if _, err := manager.Exec("INSERT INTO state(key,value) VALUES('monitor_enabled','true'),('alerts_user_bot_expected_running','true')"); err != nil {
+		_ = manager.Close()
+		t.Fatal(err)
+	}
+	messageResult, err := manager.Exec("INSERT INTO messages(source,external_id,symbol,title,body,published_at,url,created_at) VALUES('tsetmc','event-1','فولاد','عنوان محفوظ','متن','1405/09/20','https://example.test',?)", now)
+	if err != nil {
+		_ = manager.Close()
+		t.Fatal(err)
+	}
+	messageID, err := messageResult.LastInsertId()
+	if err != nil {
+		_ = manager.Close()
+		t.Fatal(err)
+	}
+	if _, err := manager.Exec("INSERT INTO deliveries(message_id,destination,status,attempts) VALUES(?,'111222333','pending',0)", messageID); err != nil {
+		_ = manager.Close()
+		t.Fatal(err)
+	}
+	if _, err := manager.Exec("INSERT INTO alert_outbox(created_at,event_key,severity,title,detail,status,attempts,next_attempt) VALUES(?,'python.fixture','ERROR','old alert','old detail','pending',0,0)", now); err != nil {
+		_ = manager.Close()
+		t.Fatal(err)
+	}
+	if err := manager.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -308,70 +495,113 @@ func buildPythonFullBackupFixture(t *testing.T, root string) []byte {
 		t.Fatal(err)
 	}
 	userDB.SetMaxOpenConns(1)
-	now := time.Now().UTC().Format(time.RFC3339)
-	if _, err := userDB.Exec("INSERT INTO user_bot_users(telegram_user_id,chat_id,username,first_name,access_state,created_at,last_seen_at) VALUES(998877665,998877665,'member','Member','active',?,?)", now, now); err != nil {
+	if _, err := userDB.Exec("PRAGMA foreign_keys=ON"); err != nil {
+		_ = userDB.Close()
+		t.Fatal(err)
+	}
+	if _, err := userDB.Exec("INSERT INTO user_bot_users(telegram_user_id,chat_id,username,first_name,access_state,created_at,last_seen_at) VALUES(998877665,998877665,'backup_user','کاربر پشتیبان','active',?,?)", now, now); err != nil {
+		_ = userDB.Close()
 		t.Fatal(err)
 	}
 	if _, err := userDB.Exec("INSERT INTO user_bot_memberships(telegram_user_id,channel_id,member_status,is_member,checked_at,valid_until) VALUES(998877665,'@private_required_channel','member',1,?,9999999999)", now); err != nil {
+		_ = userDB.Close()
 		t.Fatal(err)
 	}
-	if _, err := userDB.Exec("INSERT INTO user_bot_symbols(telegram_user_id,ins_code,symbol,name,flow,added_at) VALUES(998877665,'ins-1','فملی','ملی مس','بورس',?)", now); err != nil {
+	if _, err := userDB.Exec("INSERT INTO user_bot_symbols(telegram_user_id,ins_code,symbol,name,flow,added_at) VALUES(998877665,'ins-user-1','فملی','ملی صنایع مس ایران','بورس',?)", now); err != nil {
+		_ = userDB.Close()
 		t.Fatal(err)
 	}
 	if _, err := userDB.Exec("INSERT INTO user_bot_user_state(telegram_user_id,key,value,updated_at) VALUES(998877665,'temporary','action',?)", now); err != nil {
+		_ = userDB.Close()
 		t.Fatal(err)
 	}
-	if _, err := userDB.Exec("INSERT INTO user_bot_messages(source,external_id,ins_code,symbol,title,body,published_at,url,published_epoch,created_at) VALUES('tsetmc','user-event-1','ins-1','فملی','پیام کاربران','','1405/09/20','',1790000000,?)", now); err != nil {
+	if _, err := userDB.Exec("INSERT INTO user_bot_messages(source,external_id,ins_code,symbol,title,body,published_at,url,published_epoch,created_at) VALUES('tsetmc','user-event-1','ins-user-1','فملی','پیام کاربران','','1405/09/20','',1790000000,?)", now); err != nil {
+		_ = userDB.Close()
 		t.Fatal(err)
 	}
-	result, err := userDB.Exec("INSERT INTO user_bot_messages(source,external_id,ins_code,symbol,title,created_at) VALUES('tsetmc','user-delivery-1','ins-1','فملی','صف ارسال',?)", now)
+	userMessage, err := userDB.Exec("INSERT INTO user_bot_messages(source,external_id,ins_code,symbol,title,created_at) VALUES('tsetmc','user-delivery-1','ins-user-1','فملی','صف ارسال',?)", now)
 	if err != nil {
+		_ = userDB.Close()
 		t.Fatal(err)
 	}
-	messageID, _ := result.LastInsertId()
-	if _, err := userDB.Exec("INSERT INTO user_bot_deliveries(message_id,telegram_user_id,status,attempts,next_attempt,eligible_after,last_error,sent_at) VALUES(?,998877665,'pending',0,0,0,'','')", messageID); err != nil {
+	userMessageID, err := userMessage.LastInsertId()
+	if err != nil {
+		_ = userDB.Close()
+		t.Fatal(err)
+	}
+	if _, err := userDB.Exec("INSERT INTO user_bot_deliveries(message_id,telegram_user_id,status,attempts,next_attempt,eligible_after,last_error,sent_at) VALUES(?,998877665,'pending',0,0,0,'','')", userMessageID); err != nil {
+		_ = userDB.Close()
 		t.Fatal(err)
 	}
 	if err := userDB.Close(); err != nil {
 		t.Fatal(err)
 	}
-	userBytes, err := storage.SnapshotSQLiteFile(ctx, userPath, root)
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	config := []byte("USER_BOT_TOKEN=654321:USERBOT_SECRET_TOKEN\nUSER_BOT_REQUIRED_CHANNEL=@private_required_channel\nUSER_BOT_JOIN_URL=https://t.me/private_required_channel\nUSER_BOT_DB_PATH=/old/server/user-bot.sqlite3\n")
-	env, err := json.Marshal(map[string]string{
-		"APP_PORT": "8085", "PANEL_PATH": "private-panel-path",
-		"ADMIN_USER": "secret-admin", "ADMIN_PASSWORD_HASH": "pbkdf2:sha256:1000$c2FsdC1mb3ItdGVzdA$ea2a46a40bae1934b62177e39d7ed83612f46b20d01b0e4c4552fc0fee95455e",
-		"SESSION_SECRET": "secret-session-value-0123456789abcdef", "DATA_DIR": "/old/server/data",
-		"DB_PATH": "/old/server/data/manager.sqlite3", "TZ": "Asia/Tehran",
-		"USER_BOT_DB_PATH": "/old/server/data/user-bot.sqlite3",
-	})
+	configPath := filepath.Join(root, "user-bot.env")
+	config := []byte("USER_BOT_TOKEN=654321:USERBOT_SECRET_TOKEN\nUSER_BOT_REQUIRED_CHANNEL=@private_required_channel\nUSER_BOT_JOIN_URL=https://t.me/private_required_channel\nUSER_BOT_TSETMC_INTERVAL=45\nUSER_BOT_CODAL_INTERVAL=180\nUSER_BOT_DB_PATH=/old/server/user-bot.sqlite3\nUSER_BOT_LOG_LEVEL=INFO\n")
+	if err := os.WriteFile(configPath, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	passwordHash, err := auth.HashPassword("reference-backup-password")
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := map[string][]byte{
-		ManagerDBMember: managerBytes, UserBotDBMember: userBytes,
-		UserBotConfigMember: config, PanelEnvMember: env,
+	environment := map[string]string{
+		"APP_PORT": "8085",
+		"PANEL_PATH": "private-panel-path",
+		"ADMIN_USER": "secret-admin",
+		"ADMIN_PASSWORD_HASH": passwordHash,
+		"SESSION_SECRET": "secret-session-value",
+		"DATA_DIR": "/old/server/data",
+		"DB_PATH": managerPath,
+		"TZ": "Asia/Tehran",
+		"USER_BOT_DB_PATH": userPath,
 	}
-	digests := make(map[string]FileDigest, len(files))
-	for name, data := range files {
-		sum := sha256.Sum256(data)
-		digests[name] = FileDigest{Size: len(data), SHA256: hex.EncodeToString(sum[:])}
+	envBytes, err := json.Marshal(environment)
+	if err != nil {
+		t.Fatal(err)
 	}
-	manifest := Manifest{
-		Format: Format, Version: Version, CreatedAt: now, AppVersion: "python-test-build",
-		Contains: map[string]bool{
-			"manager_database": true, "user_bot_database": true,
-			"manager_environment": true, "user_bot_credentials_and_channel": true,
-		},
-		Files: digests,
+	envPath := filepath.Join(root, "python-environment.json")
+	if err := os.WriteFile(envPath, envBytes, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	manifestBytes, _ := json.Marshal(manifest)
-	files[ManifestMember] = manifestBytes
-	return zipMembers(t, files)
+	outputPath := filepath.Join(root, "python-full-backup.zip")
+	runPythonReference(t, "create_backup.py",
+		managerPath, userPath, configPath, envPath, "python-test-build", outputPath,
+	)
+	raw, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidatePythonCompatibleBackup(raw); err != nil {
+		t.Fatalf("actual Python full_backup.py output did not pass the Go reader: %v", err)
+	}
+	return raw
 }
+
+func pythonReferenceDir(t *testing.T) string {
+	t.Helper()
+	_, source, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate Python reference testdata")
+	}
+	return filepath.Join(filepath.Dir(source), "testdata", "python_reference")
+}
+
+func runPythonReference(t *testing.T, script string, args ...string) []byte {
+	t.Helper()
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed; Python full-backup reference integration test skipped")
+	}
+	commandArgs := append([]string{filepath.Join(pythonReferenceDir(t), script)}, args...)
+	output, err := exec.Command(python, commandArgs...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("Python full_backup.py reference %s failed: %v\n%s", script, err, output)
+	}
+	return output
+}
+
 
 func testConfig(root, managerDBPath string) Config {
 	absRoot, _ := filepath.Abs(root)

@@ -1,0 +1,12 @@
+Python Full Backup compatibility reference
+===========================================
+
+Reference source: hatinati2/IranStock-Watcher/full_backup.py
+Upstream branch: main
+Upstream commit: 0e4d531a5d2f78b39f6c95e7b9af9723e215a741
+Upstream blob SHA: 3646df397505b999391aedde31387235632cad7c
+
+This file is copied verbatim for compatibility tests only. Production Go code
+does not invoke Python. Tests use the reference exporter/reader to prove that
+the ZIP produced by Go and the ZIP imported by Go obey the real Python v1
+implementation rather than a Go-only approximation.
