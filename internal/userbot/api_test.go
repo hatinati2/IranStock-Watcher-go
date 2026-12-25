@@ -73,7 +73,6 @@ func TestAPIErrorsNeverExposeBotToken(t *testing.T) {
 	}
 }
 
-
 type userBotDeadlineRoundTripper struct {
 	t *testing.T
 }

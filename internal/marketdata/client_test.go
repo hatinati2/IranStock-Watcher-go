@@ -236,7 +236,6 @@ func TestCodal429EnforcesPythonCooldownAndDefault(t *testing.T) {
 	}
 }
 
-
 func TestUserBotSearchFiltersDeletedListingsAndLimitsResults(t *testing.T) {
 	var seenPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -267,8 +266,6 @@ func TestUserBotSearchFiltersDeletedListingsAndLimitsResults(t *testing.T) {
 		}
 	}
 }
-
-
 
 func TestUserBotSearchCachesDefaultClientButNotInjectedClients(t *testing.T) {
 	t.Run("default client caches for repeated query", func(t *testing.T) {

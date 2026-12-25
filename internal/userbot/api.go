@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	defaultTelegramAPIURL = "https://api.telegram.org"
-	maxTelegramResponse   = 1 << 20
+	defaultTelegramAPIURL     = "https://api.telegram.org"
+	maxTelegramResponse       = 1 << 20
 	longPollTimeout           = 25
 	interactiveRequestTimeout = 6 * time.Second
 	longPollRequestTimeout    = 45 * time.Second
@@ -68,8 +68,8 @@ type BotInfo struct {
 }
 
 type ChatMember struct {
-	Status  string `json:"status"`
-	IsMember bool  `json:"is_member"`
+	Status   string `json:"status"`
+	IsMember bool   `json:"is_member"`
 }
 
 type Update struct {
@@ -186,7 +186,7 @@ func (a *API) Call(ctx context.Context, method string, payload any, destination 
 		return &APIError{
 			Code: code, Description: description,
 			RetryAfter: time.Duration(envelope.Parameters.RetryAfter) * time.Second,
-			temporary: code == http.StatusRequestTimeout || code == http.StatusTooManyRequests || code >= 500,
+			temporary:  code == http.StatusRequestTimeout || code == http.StatusTooManyRequests || code >= 500,
 		}
 	}
 	if destination == nil || len(envelope.Result) == 0 || string(envelope.Result) == "null" {
@@ -274,4 +274,3 @@ func truncateRunes(value string, limit int) string {
 	}
 	return string(runes[:limit])
 }
-

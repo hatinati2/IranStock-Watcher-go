@@ -80,7 +80,7 @@ func TestUserBotServiceEnableAndDisablePersistAutostartState(t *testing.T) {
 	)
 	server.SetUserBotManager(manager)
 	if _, err := manager.SaveConfig(userbot.ConfigInput{
-		Token: "123456:abcdefGHIJKLMNOPQRSTUVWXYZ_123456",
+		Token:           "123456:abcdefGHIJKLMNOPQRSTUVWXYZ_123456",
 		RequiredChannel: "@market_channel", JoinURL: "https://t.me/market_channel",
 	}); err != nil {
 		t.Fatal(err)

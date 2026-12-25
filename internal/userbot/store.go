@@ -35,10 +35,10 @@ type Symbol struct {
 }
 
 type SymbolCandidate struct {
-	InsCode  string
-	Symbol   string
-	Name     string
-	Flow     string
+	InsCode   string
+	Symbol    string
+	Name      string
+	Flow      string
 	ExpiresAt float64
 }
 

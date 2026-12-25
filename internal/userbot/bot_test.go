@@ -79,7 +79,7 @@ func TestBotMembershipGateAndPersonalSymbolFlow(t *testing.T) {
 	callback := CallbackQuery{
 		ID: "callback-1", From: UserIdentity{ID: 1001, Username: "buyer"},
 		Message: MessageUpdate{ID: 20, Chat: Chat{ID: 1001, Type: "private"}},
-		Data: "membership:check",
+		Data:    "membership:check",
 	}
 	if err := bot.ProcessUpdate(context.Background(), Update{ID: 1, CallbackQuery: &callback}); err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestBotMembershipGateAndPersonalSymbolFlow(t *testing.T) {
 	addCallback := CallbackQuery{
 		ID: "callback-2", From: UserIdentity{ID: 1001},
 		Message: MessageUpdate{ID: 104, Chat: Chat{ID: 1001, Type: "private"}},
-		Data: "symbol:add:123456789",
+		Data:    "symbol:add:123456789",
 	}
 	if err := bot.ProcessUpdate(context.Background(), Update{ID: 5, CallbackQuery: &addCallback}); err != nil {
 		t.Fatal(err)
@@ -139,4 +139,3 @@ func TestBotMembershipGateAndPersonalSymbolFlow(t *testing.T) {
 		t.Fatalf("expected menu and symbol-flow messages; got %d", len(sentMessages))
 	}
 }
-

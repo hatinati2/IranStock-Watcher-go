@@ -76,7 +76,7 @@ type Instrument struct {
 	Flow      StringValue `json:"flow"`
 	FlowTitle string      `json:"flowTitle"`
 	ISIN      string          `json:"cIsin"`
-	LastDate json.RawMessage `json:"lastDate"`
+	LastDate  json.RawMessage `json:"lastDate"`
 }
 
 type tsetmcSearchResponse struct {
@@ -107,10 +107,9 @@ func NewTSETMCClient(client *http.Client, baseURL string) *TSETMCClient {
 	return &TSETMCClient{
 		baseURL: strings.TrimRight(baseURL, "/"), http: client,
 		searchCacheEnabled: useSearchCache,
-		searchCache: make(map[string]userBotSearchCacheEntry),
+		searchCache:        make(map[string]userBotSearchCacheEntry),
 	}
 }
-
 
  // SearchUserBotInstruments follows the standalone Python user-bot search.
 
@@ -138,9 +137,9 @@ func (c *TSETMCClient) SearchUserBotInstruments(ctx context.Context, query strin
 	var payload tsetmcSearchResponse
 	if err := getJSONWithHeaders(searchCtx, c.http, endpoint, &payload, map[string]string{
 		"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
-		"Accept": "application/json,text/plain,*/*",
-		"Referer": "https://tsetmc.ir/",
-		"Origin": "https://tsetmc.ir",
+		"Accept":     "application/json,text/plain,*/*",
+		"Referer":    "https://tsetmc.ir/",
+		"Origin":     "https://tsetmc.ir",
 	}); err != nil {
 		return nil, fmt.Errorf("TSETMC user-bot symbol search: %w", err)
 	}
@@ -217,7 +216,7 @@ func (c *TSETMCClient) storeUserBotSearch(key string, items []Instrument) {
 	}
 	c.searchCache[key] = userBotSearchCacheEntry{
 		expiresAt: now.Add(90 * time.Second),
-		items: append([]Instrument(nil), items...),
+		items:     append([]Instrument(nil), items...),
 	}
 }
 

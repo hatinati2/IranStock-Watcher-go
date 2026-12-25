@@ -184,4 +184,3 @@ func TestCandidateCacheKeepsOtherUnexpiredSearchResults(t *testing.T) {
 		}
 	}
 }
-

@@ -262,7 +262,7 @@ func PublicConfiguration(config Config) PublicConfig {
 		RequiredChannel: config.RequiredChannel, JoinURL: config.JoinURL,
 		TSETMCInterval: config.TSETMCInterval, TSETMCStateInterval: config.TSETMCStateInterval,
 		CodalInterval: config.CodalInterval,
-		Ready: config.Token != "" && config.RequiredChannel != "" && config.JoinURL != "",
+		Ready:         config.Token != "" && config.RequiredChannel != "" && config.JoinURL != "",
 	}
 }
 

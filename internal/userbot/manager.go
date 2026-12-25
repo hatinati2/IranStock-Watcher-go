@@ -17,10 +17,10 @@ import (
 )
 
 type Status struct {
-	Active   bool
-	Enabled  bool
-	Ready    bool
-	Config   PublicConfig
+	Active    bool
+	Enabled   bool
+	Ready     bool
+	Config    PublicConfig
 	LastError string
 }
 

@@ -24,11 +24,11 @@ type SymbolSearcher interface {
 }
 
 type Bot struct {
-	config  Config
-	store   *Store
-	api     *API
-	search  SymbolSearcher
-	logger  *slog.Logger
+	config Config
+	store  *Store
+	api    *API
+	search SymbolSearcher
+	logger *slog.Logger
 }
 
 func NewBot(config Config, store *Store, api *API, search SymbolSearcher, logger *slog.Logger) *Bot {
@@ -235,7 +235,7 @@ func (b *Bot) handleCallback(ctx context.Context, callback CallbackQuery) error 
 		}
 		if flowMessageID > 0 {
 			if err := b.sendOrEditMessage(ctx, chatID, flowMessageID,
-				"✅ فرایند افزودن نمادها پایان یافت.", &ReplyMarkup{InlineKeyboard: [][]InlineButton{} }); err != nil {
+				"✅ فرایند افزودن نمادها پایان یافت.", &ReplyMarkup{InlineKeyboard: [][]InlineButton{}}); err != nil {
 				return err
 			}
 		}
@@ -348,7 +348,7 @@ func (b *Bot) sendSymbolList(ctx context.Context, userID, chatID, messageID int6
 	for _, item := range symbols[:minInt(len(symbols), maxUserSymbols)] {
 		lines = append(lines, "• "+item.Symbol+" — "+item.Name)
 		if len(item.InsCode) <= 48 {
-			rows = append(rows, []InlineButton{{Text: truncateRunes("حذف "+item.Symbol, 60), CallbackData: "symbol:remove:"+item.InsCode}})
+			rows = append(rows, []InlineButton{{Text: truncateRunes("حذف "+item.Symbol, 60), CallbackData: "symbol:remove:" + item.InsCode}})
 		}
 	}
 	text := "نمادهای انتخابی شما:\n" + strings.Join(lines, "\n")
@@ -408,11 +408,11 @@ func (b *Bot) searchAndSendResults(ctx context.Context, userID, chatID int64, qu
 		}
 		candidates = append(candidates, SymbolCandidate{
 			InsCode: code, Symbol: symbol, Name: strings.TrimSpace(item.Name),
-			Flow: strings.TrimSpace(item.FlowTitle),
+			Flow:      strings.TrimSpace(item.FlowTitle),
 			ExpiresAt: float64(time.Now().Add(candidateCacheDuration).Unix()),
 		})
 		label := truncateRunes(strings.TrimSpace(symbol+" — "+item.Name), 60)
-		keyboard = append(keyboard, []InlineButton{{Text: label, CallbackData: "symbol:add:"+code}})
+		keyboard = append(keyboard, []InlineButton{{Text: label, CallbackData: "symbol:add:" + code}})
 	}
 	if len(candidates) == 0 {
 		return b.sendNewSymbolFlow(ctx, userID, chatID,

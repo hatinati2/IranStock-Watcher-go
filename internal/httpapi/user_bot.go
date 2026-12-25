@@ -133,7 +133,7 @@ func (s *Server) userBotSettingsPOST(w http.ResponseWriter, r *http.Request) {
 		Token: r.FormValue("token"), RequiredChannel: r.FormValue("required_channel"),
 		JoinURL: r.FormValue("join_url"), TSETMCInterval: r.FormValue("tsetmc_interval"),
 		TSETMCStateInterval: r.FormValue("tsetmc_state_interval"),
-		CodalInterval: r.FormValue("codal_interval"), ClearToken: r.FormValue("clear_token") == "1",
+		CodalInterval:       r.FormValue("codal_interval"), ClearToken: r.FormValue("clear_token") == "1",
 	})
 	if err != nil {
 		status := s.userBot.Status(r.Context())
