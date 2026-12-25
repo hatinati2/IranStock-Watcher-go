@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
 
@@ -21,6 +22,8 @@ type Server struct {
 	authConfig   AuthConfig
 	sessions     *sessionStore
 	loginLimiter *loginLimiter
+	tsetmc       *marketdata.TSETMCClient
+	codal        *marketdata.CodalClient
 }
 
 type response struct {
@@ -47,6 +50,8 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 		authConfig:   authConfig,
 		sessions:     newSessionStore([]byte(authConfig.SessionSecret), basePath),
 		loginLimiter: newLoginLimiter(),
+		tsetmc:       marketdata.NewTSETMCClient(nil, ""),
+		codal:        marketdata.NewCodalClient(nil, ""),
 	}
 
 	s.mux.HandleFunc("GET "+basePath+"/{$}", s.root)
@@ -59,6 +64,8 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("POST "+basePath+"/watchlist/add", s.watchlistAddPOST)
 	s.mux.HandleFunc("POST "+basePath+"/watchlist/delete", s.watchlistDeletePOST)
 	s.mux.HandleFunc("GET "+basePath+"/messages", s.messagesGET)
+	s.mux.HandleFunc("GET "+basePath+"/symbols", s.symbolsGET)
+	s.mux.HandleFunc("GET "+basePath+"/codal", s.codalGET)
 	s.mux.HandleFunc("GET "+basePath+"/healthz", s.health)
 	s.mux.HandleFunc("GET "+basePath+"/readyz", s.ready)
 	s.mux.HandleFunc("GET "+basePath+"/api/v1/info", s.info)

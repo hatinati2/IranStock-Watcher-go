@@ -160,7 +160,7 @@ footer{padding:20px;text-align:center;color:#8190a3;font-size:12px}
 </head>
 <body>
 <header><div><h1>دیده‌بان بورس ایران</h1><p>نسخه Go | پنل مدیریت</p></div>
-<nav><a href="{{.BasePath}}/">داشبورد</a> | <a href="{{.BasePath}}/settings">تنظیمات</a> | <a href="{{.BasePath}}/watchlist">واچ‌لیست</a> | <a href="{{.BasePath}}/messages">پیام‌ها</a></nav>
+<nav><a href="{{.BasePath}}/">داشبورد</a> | <a href="{{.BasePath}}/settings">تنظیمات</a> | <a href="{{.BasePath}}/watchlist">واچ‌لیست</a> | <a href="{{.BasePath}}/symbols">جست‌وجوی نماد</a> | <a href="{{.BasePath}}/codal">کدال</a> | <a href="{{.BasePath}}/messages">پیام‌ها</a></nav>
 <form method="post" action="{{.BasePath}}/logout"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button type="submit">خروج امن</button></form></header>
 <main>
 <section class="welcome"><h2>خوش آمدید، {{.Username}}</h2><p class="muted">نشست مدیر با موفقیت احراز هویت شده است. امکانات پنل در حال انتقال مرحله‌ای هستند؛ این داشبورد فعلاً وضعیت زیرساخت و بخش‌های پایه را نمایش می‌دهد.</p></section>
