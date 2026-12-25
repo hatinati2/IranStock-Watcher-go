@@ -57,11 +57,17 @@ type Summary struct {
 	Queued          bool
 }
 
+type AlertReporter interface {
+	Report(context.Context, string, string, string, string) error
+	Resolve(context.Context, string, string) error
+}
+
 type Manager struct {
 	store        *storage.Store
 	backupConfig compatbackup.Config
 	client       *telegram.Client
 	logger       *slog.Logger
+	alerts       AlertReporter
 	deliveryMu   sync.Mutex
 }
 
@@ -79,6 +85,10 @@ func (m *Manager) SetClient(client *telegram.Client) {
 	if client != nil {
 		m.client = client
 	}
+}
+
+func (m *Manager) SetAlertReporter(reporter AlertReporter) {
+	m.alerts = reporter
 }
 
 func (m *Manager) configPath() string {
@@ -431,14 +441,21 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 	size, err := m.sendBackup(ctx, config)
 	completedAt := time.Now()
 	if err != nil {
-		safeError := strings.ReplaceAll(err.Error(), config.BotToken, "[redacted]")
+		errorText := err.Error()
+		var apiError *telegram.APIError
+		if errors.As(err, &apiError) {
+			errorText = apiError.Description
+		}
+		safeError := strings.ReplaceAll(errorText, config.BotToken, "[redacted]")
 		safeError = truncateRunes(safeError, 500)
 		_ = m.store.SetState(ctx, lastErrorStateKey, safeError)
+		m.reportFailure(ctx, err, safeError)
 		m.logger.Warn("scheduled full backup Telegram upload failed", "error_type", fmt.Sprintf("%T", err))
 	} else {
 		_ = m.store.SetState(ctx, lastSentStateKey, completedAt.Local().Format("2006-01-02T15:04:05"))
 		_ = m.store.SetState(ctx, lastErrorStateKey, "")
 		_ = m.store.SetState(ctx, lastSizeStateKey, size)
+		m.resolveFailure(ctx)
 	}
 	if config.Enabled {
 		nextEpoch := float64(completedAt.Add(time.Duration(config.IntervalMinutes)*time.Minute).UnixNano()) / float64(time.Second)
@@ -446,6 +463,55 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 	} else {
 		_ = m.store.SetState(ctx, nextRunStateKey, nil)
 	}
+}
+
+
+func (m *Manager) reportFailure(ctx context.Context, cause error, safeError string) {
+	if m.alerts == nil {
+		return
+	}
+	alertCtx, cancel := alertContext(ctx)
+	defer cancel()
+	detail := fmt.Sprintf("نوع خطا: %s\nجزئیات: %s", backupErrorType(cause), safeError)
+	if err := m.alerts.Report(
+		alertCtx,
+		"panel.full_backup.telegram",
+		"ارسال زمان‌بندی‌شده بک‌آپ کامل ناموفق است.",
+		detail,
+		"ERROR",
+	); err != nil {
+		m.logger.Warn("could not queue full backup failure alert", "error_type", fmt.Sprintf("%T", err))
+	}
+}
+
+func (m *Manager) resolveFailure(ctx context.Context) {
+	if m.alerts == nil {
+		return
+	}
+	alertCtx, cancel := alertContext(ctx)
+	defer cancel()
+	if err := m.alerts.Resolve(alertCtx, "panel.full_backup.telegram", "ارسال بک‌آپ کامل دوباره موفق شد."); err != nil {
+		m.logger.Warn("could not queue full backup recovery alert", "error_type", fmt.Sprintf("%T", err))
+	}
+}
+
+func backupErrorType(cause error) string {
+	var apiError *telegram.APIError
+	if errors.As(cause, &apiError) {
+		return "TelegramAPIError"
+	}
+	var backupError *compatbackup.Error
+	if errors.As(cause, &backupError) {
+		return "FullBackupError"
+	}
+	return fmt.Sprintf("%T", cause)
+}
+
+func alertContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx.Err() == nil {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(context.Background(), 3*time.Second)
 }
 
 func (m *Manager) sendBackup(ctx context.Context, config Config) (int64, error) {

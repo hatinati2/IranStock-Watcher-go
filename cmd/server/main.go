@@ -95,6 +95,7 @@ func main() {
 
 	deliveryWorker := telegram.NewWorker(database, nil, logger)
 	alertWorker := managementalerts.New(database, nil, logger)
+	api.SetBackupTelegramAlertReporter(alertWorker)
 
 	var workers sync.WaitGroup
 	workers.Add(3)

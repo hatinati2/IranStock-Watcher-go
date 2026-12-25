@@ -205,3 +205,91 @@ func openAlertStore(t *testing.T) *storage.Store {
 	t.Cleanup(func() { _ = store.Close() })
 	return store
 }
+
+
+func TestResolveReadsPythonCompatibleAlertStateAndWritesRecoveryEpoch(t *testing.T) {
+	ctx := context.Background()
+	store := openAlertStore(t)
+	if err := store.SaveSettings(ctx, map[string]string{
+		"alerts_enabled": "1",
+		"alerts_telegram_token": testAlertBotToken,
+		"alerts_telegram_chat_id": "@ops_alerts",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := New(store, nil, nil)
+	now := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC)
+	firstSeen := now.Add(-95 * time.Minute)
+	service.now = func() time.Time { return now }
+	eventKey := "panel.full_backup.telegram"
+	pythonState := map[string]any{
+		"active": true,
+		"first_seen_epoch": epochSeconds(firstSeen),
+		"last_seen_epoch": epochSeconds(now.Add(-time.Minute)),
+		"last_notified_epoch": epochSeconds(now.Add(-5 * time.Minute)),
+		"count": 3,
+		"title": "ارسال بک‌آپ ناموفق است",
+		"detail": "Telegram upload failed",
+	}
+	if err := store.SetState(ctx, stateKey(eventKey), pythonState); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := service.Resolve(ctx, eventKey, "ارسال بک‌آپ کامل دوباره موفق شد."); err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.Alerts(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].EventKey != eventKey+".recovered" ||
+		items[0].Severity != "RECOVERY" || !strings.Contains(items[0].Detail, "95 دقیقه") {
+		t.Fatalf("Python alert state was not recovered correctly: %#v", items)
+	}
+	var saved map[string]any
+	if found, err := store.GetState(ctx, stateKey(eventKey), &saved); err != nil || !found {
+		t.Fatalf("compat state missing after recovery: found=%v err=%v", found, err)
+	}
+	if saved["active"] != false || saved["resolved_epoch"] == nil {
+		t.Fatalf("recovered Python state was not updated: %#v", saved)
+	}
+}
+
+func TestResolveMigratesPreviousGoAlertStateKey(t *testing.T) {
+	ctx := context.Background()
+	store := openAlertStore(t)
+	if err := store.SaveSettings(ctx, map[string]string{
+		"alerts_enabled": "1",
+		"alerts_telegram_token": testAlertBotToken,
+		"alerts_telegram_chat_id": "@ops_alerts",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := New(store, nil, nil)
+	now := time.Date(2026, 12, 25, 17, 0, 0, 0, time.UTC)
+	firstSeen := now.Add(-30 * time.Minute)
+	service.now = func() time.Time { return now }
+	eventKey := "legacy-go-alert"
+	legacyState := map[string]any{
+		"active": true,
+		"first_seen_at": firstSeen,
+		"last_seen_at": now.Add(-time.Minute),
+		"last_notified_at": now.Add(-5 * time.Minute),
+		"count": 2,
+		"title": "Legacy Go failure",
+		"detail": "old state",
+	}
+	if err := store.SetState(ctx, legacyStateKey(eventKey), legacyState); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Resolve(ctx, eventKey, "Legacy Go recovered"); err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if found, err := store.GetState(ctx, stateKey(eventKey), &saved); err != nil || !found {
+		t.Fatalf("Python-compatible state key was not created: found=%v err=%v", found, err)
+	}
+	if saved["active"] != false {
+		t.Fatalf("legacy state did not transition to recovered: %#v", saved)
+	}
+}

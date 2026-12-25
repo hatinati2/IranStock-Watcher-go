@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	managementalerts "github.com/hatinati2/IranStock-Watcher-go/internal/alerts"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/compatbackup"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/telegram"
@@ -253,5 +254,139 @@ func TestSchedulerSetsFirstRunWithoutImmediateUpload(t *testing.T) {
 	want := float64(now.Add(time.Hour).UnixNano()) / float64(time.Second)
 	if next < want-0.01 || next > want+0.01 {
 		t.Fatalf("next run = %.3f, want %.3f", next, want)
+	}
+}
+
+
+func TestScheduledBackupFailureAlertsAndNextSuccessQueuesRecovery(t *testing.T) {
+	ctx := context.Background()
+	failing := true
+	uploads := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uploads++
+		if r.Method != http.MethodPost || r.URL.Path != "/bot"+testBackupBotToken+"/sendDocument" {
+			t.Errorf("unexpected Telegram request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		if failing {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprint(w, `{"ok":false,"error_code":403,"description":"Forbidden: bot is not an administrator"}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"ok":true,"result":{"message_id":445}}`)
+	}))
+	defer upstream.Close()
+
+	client := telegram.NewClient(upstream.Client(), upstream.URL)
+	manager, store, _ := newBackupTestManager(t, client)
+	manager.SetAlertReporter(managementalerts.New(store, nil, nil))
+	if err := manager.Save(url.Values{
+		"bot_token": {testBackupBotToken}, "channel_id": {"@backup_channel"},
+		"interval_minutes": {"15"}, "enabled": {"on"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSettings(ctx, map[string]string{
+		"alerts_enabled": "1",
+		"alerts_telegram_token": "654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef",
+		"alerts_telegram_chat_id": "@ops_alerts",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Queue(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	firstRun := time.Now()
+	manager.runCycle(ctx, firstRun)
+	if uploads != 1 {
+		t.Fatalf("failed manual upload count=%d, want 1", uploads)
+	}
+	var lastError string
+	if _, err := store.GetState(ctx, lastErrorStateKey, &lastError); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(lastError, "Forbidden: bot is not an administrator") {
+		t.Fatalf("last error was not persisted: %q", lastError)
+	}
+	alertsAfterFailure, err := store.Alerts(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(alertsAfterFailure) != 1 || alertsAfterFailure[0].Severity != "ERROR" ||
+		alertsAfterFailure[0].EventKey != "panel.full_backup.telegram" ||
+		!strings.Contains(alertsAfterFailure[0].Detail, "Forbidden: bot is not an administrator") {
+		t.Fatalf("backup failure alert not queued correctly: %#v", alertsAfterFailure)
+	}
+
+	failing = false
+	secondRun := time.Now().Add(16 * time.Minute)
+	manager.runCycle(ctx, secondRun)
+	if uploads != 2 {
+		t.Fatalf("scheduled recovery upload count=%d, want 2", uploads)
+	}
+	if _, err := store.GetState(ctx, lastErrorStateKey, &lastError); err != nil {
+		t.Fatal(err)
+	}
+	if lastError != "" {
+		t.Fatalf("last error was not cleared after recovery: %q", lastError)
+	}
+	var lastSent string
+	if _, err := store.GetState(ctx, lastSentStateKey, &lastSent); err != nil {
+		t.Fatal(err)
+	}
+	if lastSent == "" {
+		t.Fatal("successful retry did not persist last sent timestamp")
+	}
+	allAlerts, err := store.Alerts(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allAlerts) != 2 || allAlerts[0].Severity != "RECOVERY" ||
+		allAlerts[0].EventKey != "panel.full_backup.telegram.recovered" ||
+		allAlerts[0].Title != "ارسال بک‌آپ کامل دوباره موفق شد." ||
+		allAlerts[1].Severity != "ERROR" {
+		t.Fatalf("failure/recovery alert sequence is incorrect: %#v", allAlerts)
+	}
+}
+
+func TestQueuedManualBackupRequestSurvivesManagerReconstruction(t *testing.T) {
+	ctx := context.Background()
+	uploads := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uploads++
+		if r.URL.Path != "/bot"+testBackupBotToken+"/sendDocument" {
+			t.Errorf("unexpected Telegram request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"ok":true,"result":{"message_id":446}}`)
+	}))
+	defer upstream.Close()
+
+	client := telegram.NewClient(upstream.Client(), upstream.URL)
+	manager, store, config := newBackupTestManager(t, client)
+	if err := manager.Save(url.Values{
+		"bot_token": {testBackupBotToken}, "channel_id": {"@backup_channel"},
+		"interval_minutes": {"60"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Queue(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	restartedManager := NewManager(store, config, client, nil)
+	restartedManager.runCycle(ctx, time.Now())
+	if uploads != 1 {
+		t.Fatalf("persisted manual request produced %d uploads, want 1", uploads)
+	}
+	var queued bool
+	if _, err := store.GetState(ctx, manualRequestedStateKey, &queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued {
+		t.Fatal("manual request remained queued after successful delivery")
 	}
 }

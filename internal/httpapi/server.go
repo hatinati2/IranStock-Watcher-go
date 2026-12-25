@@ -272,6 +272,12 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+func (s *Server) SetBackupTelegramAlertReporter(reporter backuptelegram.AlertReporter) {
+	if s.backupTelegram != nil {
+		s.backupTelegram.SetAlertReporter(reporter)
+	}
+}
+
 func (s *Server) RunBackupTelegram(ctx context.Context) {
 	if s.backupTelegram != nil {
 		s.backupTelegram.Run(ctx)

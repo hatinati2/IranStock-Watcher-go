@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	statePrefix  = "alerts.event."
+	statePrefix       = "alert_event_"
+	legacyStatePrefix = "alerts.event."
 	cooldown     = 15 * time.Minute
 	workerPeriod = 5 * time.Second
 	alertLease   = 60 * time.Second
@@ -33,13 +34,17 @@ var (
 )
 
 type eventState struct {
-	Active         bool      `json:"active"`
-	FirstSeenAt    time.Time `json:"first_seen_at"`
-	LastSeenAt     time.Time `json:"last_seen_at"`
-	LastNotifiedAt time.Time `json:"last_notified_at"`
-	Count          int       `json:"count"`
-	Title          string    `json:"title"`
-	Detail         string    `json:"detail"`
+	Active            bool      `json:"active"`
+	FirstSeenAt       time.Time `json:"first_seen_at"`
+	FirstSeenEpoch    float64   `json:"first_seen_epoch"`
+	LastSeenAt        time.Time `json:"last_seen_at"`
+	LastSeenEpoch     float64   `json:"last_seen_epoch"`
+	LastNotifiedAt    time.Time `json:"last_notified_at"`
+	LastNotifiedEpoch float64   `json:"last_notified_epoch"`
+	ResolvedEpoch     float64   `json:"resolved_epoch,omitempty"`
+	Count             int       `json:"count"`
+	Title             string    `json:"title"`
+	Detail            string    `json:"detail"`
 }
 
 type Service struct {
@@ -72,17 +77,16 @@ func (s *Service) Report(ctx context.Context, eventKey, title, detail, severity 
 	if err != nil {
 		return err
 	}
-	if settings["alerts_enabled"] != "1" || strings.TrimSpace(settings["alerts_telegram_token"]) == "" ||
-		strings.TrimSpace(settings["alerts_telegram_chat_id"]) == "" {
+	if settings["alerts_enabled"] != "1" {
 		return nil
 	}
+	canNotify := strings.TrimSpace(settings["alerts_telegram_token"]) != "" &&
+		strings.TrimSpace(settings["alerts_telegram_chat_id"]) != ""
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := stateKey(eventKey)
-	var previous eventState
-	found, err := s.store.GetState(ctx, key, &previous)
+	previous, found, err := s.loadEventState(ctx, eventKey)
 	if err != nil {
 		return err
 	}
@@ -101,7 +105,7 @@ func (s *Service) Report(ctx context.Context, eventKey, title, detail, severity 
 		Active: true, FirstSeenAt: firstSeen, LastSeenAt: now,
 		LastNotifiedAt: lastNotified, Count: count, Title: title, Detail: detail,
 	}
-	if !active || lastNotified.IsZero() || now.Sub(lastNotified) >= cooldown {
+	if canNotify && (!active || lastNotified.IsZero() || now.Sub(lastNotified) >= cooldown) {
 		messageDetail := detail
 		if count > 1 {
 			messageDetail = strings.TrimSpace(messageDetail + "\nتکرار از آخرین هشدار: " + itoa(count) + " بار")
@@ -113,7 +117,7 @@ func (s *Service) Report(ctx context.Context, eventKey, title, detail, severity 
 		}
 		state.LastNotifiedAt = now
 	}
-	return s.store.SetState(ctx, key, state)
+	return s.saveEventState(ctx, eventKey, state)
 }
 
 func (s *Service) Resolve(ctx context.Context, eventKey, recoveryTitle string) error {
@@ -125,17 +129,16 @@ func (s *Service) Resolve(ctx context.Context, eventKey, recoveryTitle string) e
 	if err != nil {
 		return err
 	}
-	if settings["alerts_enabled"] != "1" || strings.TrimSpace(settings["alerts_telegram_token"]) == "" ||
-		strings.TrimSpace(settings["alerts_telegram_chat_id"]) == "" {
+	if settings["alerts_enabled"] != "1" {
 		return nil
 	}
+	canNotify := strings.TrimSpace(settings["alerts_telegram_token"]) != "" &&
+		strings.TrimSpace(settings["alerts_telegram_chat_id"]) != ""
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := stateKey(eventKey)
-	var previous eventState
-	found, err := s.store.GetState(ctx, key, &previous)
+	previous, found, err := s.loadEventState(ctx, eventKey)
 	if err != nil {
 		return err
 	}
@@ -152,20 +155,80 @@ func (s *Service) Resolve(ctx context.Context, eventKey, recoveryTitle string) e
 	}
 	detail := "رخداد برطرف شد. تعداد دفعات ثبت‌شده: " + itoa(previous.Count) +
 		". مدت وضعیت: " + itoa(int(duration.Minutes())) + " دقیقه."
-	if _, err := s.store.EnqueueAlert(ctx, storage.Alert{
-		EventKey: eventKey + ".recovered", Severity: "RECOVERY",
-		Title: Sanitize(recoveryTitle), Detail: detail,
-	}, now); err != nil {
-		return err
+	if canNotify {
+		if _, err := s.store.EnqueueAlert(ctx, storage.Alert{
+			EventKey: eventKey + ".recovered", Severity: "RECOVERY",
+			Title: Sanitize(recoveryTitle), Detail: detail,
+		}, now); err != nil {
+			return err
+		}
 	}
 	previous.Active = false
 	previous.LastSeenAt = now
-	return s.store.SetState(ctx, key, previous)
+	previous.ResolvedEpoch = epochSeconds(now)
+	return s.saveEventState(ctx, eventKey, previous)
+}
+
+
+func (s *Service) loadEventState(ctx context.Context, eventKey string) (eventState, bool, error) {
+	var previous eventState
+	found, err := s.store.GetState(ctx, stateKey(eventKey), &previous)
+	if err != nil {
+		return eventState{}, false, err
+	}
+	if !found {
+		found, err = s.store.GetState(ctx, legacyStateKey(eventKey), &previous)
+		if err != nil {
+			return eventState{}, false, err
+		}
+	}
+	if found {
+		previous.normalizeEpochs()
+	}
+	return previous, found, nil
+}
+
+func (s *Service) saveEventState(ctx context.Context, eventKey string, state eventState) error {
+	state.normalizeEpochs()
+	return s.store.SetState(ctx, stateKey(eventKey), state)
+}
+
+func (state *eventState) normalizeEpochs() {
+	if state.FirstSeenAt.IsZero() && state.FirstSeenEpoch > 0 {
+		state.FirstSeenAt = time.Unix(0, int64(state.FirstSeenEpoch*float64(time.Second)))
+	}
+	if state.LastSeenAt.IsZero() && state.LastSeenEpoch > 0 {
+		state.LastSeenAt = time.Unix(0, int64(state.LastSeenEpoch*float64(time.Second)))
+	}
+	if state.LastNotifiedAt.IsZero() && state.LastNotifiedEpoch > 0 {
+		state.LastNotifiedAt = time.Unix(0, int64(state.LastNotifiedEpoch*float64(time.Second)))
+	}
+	if state.FirstSeenEpoch <= 0 && !state.FirstSeenAt.IsZero() {
+		state.FirstSeenEpoch = epochSeconds(state.FirstSeenAt)
+	}
+	if state.LastSeenEpoch <= 0 && !state.LastSeenAt.IsZero() {
+		state.LastSeenEpoch = epochSeconds(state.LastSeenAt)
+	}
+	if state.LastNotifiedEpoch <= 0 && !state.LastNotifiedAt.IsZero() {
+		state.LastNotifiedEpoch = epochSeconds(state.LastNotifiedAt)
+	}
+}
+
+func epochSeconds(value time.Time) float64 {
+	if value.IsZero() {
+		return 0
+	}
+	return float64(value.UnixNano()) / float64(time.Second)
 }
 
 func stateKey(eventKey string) string {
 	sum := sha256.Sum256([]byte(eventKey))
 	return statePrefix + hex.EncodeToString(sum[:16])
+}
+
+func legacyStateKey(eventKey string) string {
+	sum := sha256.Sum256([]byte(eventKey))
+	return legacyStatePrefix + hex.EncodeToString(sum[:16])
 }
 
 func Sanitize(value string) string {
