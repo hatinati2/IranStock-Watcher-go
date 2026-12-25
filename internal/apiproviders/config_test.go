@@ -16,7 +16,7 @@ func TestDefaultProviderConfigurationIsCompatibleAndOrdered(t *testing.T) {
 	if got, want := strings.Join(settings.Enabled, ","), DefaultEnabled; got != want {
 		t.Fatalf("enabled providers = %q, want %q", got, want)
 	}
-	if got := strings.Join(settings.OrderedEnabled(), ","); got != "tsetmc_prepared_symbol,tsetmc_prepared_global" {
+	if got := strings.Join(settings.OrderedEnabled(), ","); got != "codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global" {
 		t.Fatalf("ordered enabled providers = %q", got)
 	}
 }

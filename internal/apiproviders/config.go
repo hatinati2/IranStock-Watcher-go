@@ -23,7 +23,7 @@ var AllCodalProviders = []string{
 
 const (
 	DefaultOrder   = "brsapi_codal,codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global"
-	DefaultEnabled = "tsetmc_prepared_symbol,tsetmc_prepared_global"
+	DefaultEnabled = "codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global"
 	DefaultPages   = 10
 )
 
