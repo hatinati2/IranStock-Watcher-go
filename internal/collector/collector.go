@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	managementalerts "github.com/hatinati2/IranStock-Watcher-go/internal/alerts"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
@@ -51,6 +52,7 @@ type CycleResult struct {
 type Collector struct {
 	store  *storage.Store
 	tsetmc *marketdata.TSETMCClient
+	alerts *managementalerts.Service
 	logger *slog.Logger
 	now    func() time.Time
 }
@@ -62,7 +64,11 @@ func New(store *storage.Store, tsetmc *marketdata.TSETMCClient, logger *slog.Log
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Collector{store: store, tsetmc: tsetmc, logger: logger, now: time.Now}
+	return &Collector{
+		store: store, tsetmc: tsetmc,
+		alerts: managementalerts.New(store, nil, logger),
+		logger: logger, now: time.Now,
+	}
 }
 
 func (c *Collector) Run(ctx context.Context) {
@@ -111,6 +117,7 @@ func (c *Collector) RunDue(ctx context.Context) error {
 		if collectErr != nil {
 			cycleErrors = append(cycleErrors, fmt.Errorf("TSETMC: %w", collectErr))
 		}
+		c.recordProviderAlert(ctx, "collector.tsetmc", "خطای دریافت اطلاعات ناظر TSETMC", collectErr)
 		if err := c.saveStatus(ctx, status); err != nil {
 			cycleErrors = append(cycleErrors, err)
 		}
@@ -140,6 +147,7 @@ func (c *Collector) RunDue(ctx context.Context) error {
 			if collectErr != nil {
 				cycleErrors = append(cycleErrors, fmt.Errorf("Codal: %w", collectErr))
 			}
+			c.recordProviderAlert(ctx, "collector.codal", "خطای دریافت اطلاعیه‌های کدال", collectErr)
 			if err := c.saveStatus(ctx, status); err != nil {
 				cycleErrors = append(cycleErrors, err)
 			}
@@ -168,6 +176,7 @@ func (c *Collector) RunOnce(ctx context.Context) (CycleResult, error) {
 	fetched, inserted, tsetmcErr := c.collectTSETMC(ctx, settings, allowTSETMCDelivery, allowTSETMCBackfill)
 	result.TSETMCFetched, result.TSETMCInserted = fetched, inserted
 	status.TSETMC = updatedProviderStatus(status.TSETMC, now, configuredInterval(settings["poll_interval"], defaultTSETMCInterval, minTSETMCInterval), inserted, tsetmcErr)
+	c.recordProviderAlert(ctx, "collector.tsetmc", "خطای دریافت اطلاعات ناظر TSETMC", tsetmcErr)
 
 	var codalErr error
 	if settings["codal_enabled"] == "1" {
@@ -177,6 +186,7 @@ func (c *Collector) RunOnce(ctx context.Context) (CycleResult, error) {
 		result.CodalFetched, result.CodalInserted, codalErr = c.collectCodal(ctx, settings, allowCodalDelivery, allowCodalBackfill)
 		status.Codal = updatedProviderStatus(status.Codal, now, configuredInterval(settings["codal_interval"], defaultCodalInterval, minCodalInterval), result.CodalInserted, codalErr)
 		status.Codal.Enabled = true
+		c.recordProviderAlert(ctx, "collector.codal", "خطای دریافت اطلاعیه‌های کدال", codalErr)
 	} else {
 		status.Codal.Enabled = false
 		status.Codal.NextRunAt = time.Time{}
@@ -252,6 +262,19 @@ func retryAfter(err error) time.Duration {
 	return 0
 }
 
+
+func (c *Collector) recordProviderAlert(ctx context.Context, key, title string, collectErr error) {
+	if collectErr != nil {
+		if err := c.alerts.Report(ctx, key, title, collectErr.Error(), "ERROR"); err != nil {
+			c.logger.Warn("could not queue provider management alert", "provider", key, "error", err)
+		}
+		return
+	}
+	if err := c.alerts.Resolve(ctx, key, "بازیابی سرویس: "+title); err != nil {
+		c.logger.Warn("could not queue provider recovery alert", "provider", key, "error", err)
+	}
+}
+
 func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]string, allowDelivery, allowBackfill bool) (fetched, inserted int, err error) {
 	messages, err := c.tsetmc.MessagesByFlow(ctx, supervisorFlow, supervisorMessageTop)
 	if err != nil {
@@ -267,6 +290,10 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 		if title == "" {
 			continue
 		}
+		body := strings.TrimSpace(message.Body)
+		if !matchesKeywords(title+" "+body, settings["include_keywords"], settings["exclude_keywords"]) {
+			continue
+		}
 		externalID := strings.TrimSpace(string(message.ID))
 		if externalID == "" || externalID == "0" {
 			externalID = stableID(string(message.Flow), string(message.Date), string(message.Time), title, message.Body)
@@ -277,7 +304,7 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 		}
 		wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
 			Source: "tsetmc", ExternalID: externalID, Symbol: symbol, Title: title,
-			Body: message.Body, PublishedAt: combineDateTime(string(message.Date), string(message.Time)),
+			Body: body, PublishedAt: combineDateTime(string(message.Date), string(message.Time)),
 		}, destinations, allowDelivery, allowBackfill)
 		if enqueueErr != nil {
 			return fetched, inserted, fmt.Errorf("persist TSETMC message %s: %w", externalID, enqueueErr)

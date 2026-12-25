@@ -145,6 +145,12 @@ func (c *Client) GetMe(ctx context.Context, token string) (BotInfo, error) {
 }
 
 func (c *Client) SendMessage(ctx context.Context, token, destination string, message storage.Message) error {
+	return c.SendTextMessage(ctx, token, destination, FormatMessage(message))
+}
+
+// SendTextMessage sends caller-provided plain text through the official Bot API.
+// Text is rune-bounded so Persian and other multi-byte scripts are not split.
+func (c *Client) SendTextMessage(ctx context.Context, token, destination, text string) error {
 	token = strings.TrimSpace(token)
 	if !botTokenPattern.MatchString(token) {
 		return &APIError{Code: http.StatusUnauthorized, Description: "توکن ربات تلگرام نامعتبر است."}
@@ -153,7 +159,8 @@ func (c *Client) SendMessage(ctx context.Context, token, destination string, mes
 	if err != nil {
 		return err
 	}
-	text := FormatMessage(message)
+	text = strings.TrimSpace(text)
+	text = truncateRunes(text, maxTelegramText)
 	if text == "" {
 		return &APIError{Code: http.StatusBadRequest, Description: "متن پیام خالی است."}
 	}
@@ -205,7 +212,7 @@ func (c *Client) SendMessage(ctx context.Context, token, destination string, mes
 		return &APIError{
 			Code: code, Description: description,
 			RetryAfter: telegramRetryAfter(result.Parameters.RetryAfter, resp.Header.Get("Retry-After")),
-			temporary:  code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
+			temporary: code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
 		}
 	}
 	return nil

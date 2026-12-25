@@ -238,3 +238,74 @@ func TestSendHistorySuppressesInitialQueueButNotNewMessages(t *testing.T) {
 		t.Fatalf("expected old and new messages to be persisted, got %d", len(messages))
 	}
 }
+
+
+func TestKeywordFiltersApplyToTSETMCMessagesAndNotCodal(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/Msg/GetMsgByFlow/0/200":
+			_, _ = io.WriteString(w, `{"msg":[
+				{"tseMsgIdn":601,"dEven":20261225,"hEven":1,"tseTitle":"افزايش سرمایه فولاد","tseDesc":"گزارش جدید","flow":0},
+				{"tseMsgIdn":602,"dEven":20261225,"hEven":2,"tseTitle":"مجمع فوق‌العاده","tseDesc":"خبر لغو شد","flow":0},
+				{"tseMsgIdn":603,"dEven":20261225,"hEven":3,"tseTitle":"گزارش فعالیت ماهانه","tseDesc":"عملکرد شرکت","flow":0},
+				{"tseMsgIdn":604,"dEven":20261225,"hEven":4,"tseTitle":"توقف نماد فولاد","tseDesc":"توقف","flow":0}
+			]}`)
+		case "/api/Codal/GetPreparedDataByInsCode/10/12345678901234567":
+			_, _ = io.WriteString(w, `{"preparedData":[
+				{"id":9901,"symbol":"فولاد","name":"فولاد مبارکه","title":"گزارش فعالیت ماهانه","publishDateTime_Gregorian":"2026-12-25T09:30:00","publishDateTime_DEven":20261225,"tracingNo":"123450"}
+			]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "filters.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.AddWatchItem(ctx, storage.WatchItem{
+		InstrumentCode: "12345678901234567", Symbol: "فولاد", Name: "فولاد مبارکه",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSettings(ctx, map[string]string{
+		"include_keywords": "افزایش سرمایه، مجمع",
+		"exclude_keywords": "لغو, توقف",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"), nil)
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.TSETMCFetched != 4 || result.TSETMCInserted != 1 {
+		t.Fatalf("TSETMC keyword filter counts: %#v", result)
+	}
+	if result.CodalFetched != 1 || result.CodalInserted != 1 {
+		t.Fatalf("Codal should remain independent of manager keyword filters: %#v", result)
+	}
+	items, err := store.Messages(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected one matching TSETMC and one Codal message, got %#v", items)
+	}
+	foundTSETMC, foundCodal := false, false
+	for _, item := range items {
+		switch item.Source {
+		case "tsetmc":
+			foundTSETMC = item.ExternalID == "601"
+		case "codal":
+			foundCodal = item.ExternalID != ""
+		}
+	}
+	if !foundTSETMC || !foundCodal {
+		t.Fatalf("unexpected filtered messages: %#v", items)
+	}
+}

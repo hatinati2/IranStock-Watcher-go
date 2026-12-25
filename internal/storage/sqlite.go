@@ -62,6 +62,9 @@ var defaultSettings = map[string]string{
 	"telegram_proxy_pool":        "",
 	"telegram_api_id":            "",
 	"telegram_api_hash":          "",
+	"alerts_enabled":              "0",
+	"alerts_telegram_token":       "",
+	"alerts_telegram_chat_id":     "",
 }
 
 // Open creates or opens a manager database at path. It refuses to follow a

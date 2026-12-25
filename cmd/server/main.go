@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	managementalerts "github.com/hatinati2/IranStock-Watcher-go/internal/alerts"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/httpapi"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
@@ -78,9 +79,10 @@ func main() {
 
 	collectionWorker := collector.New(database, nil, logger)
 	deliveryWorker := telegram.NewWorker(database, nil, logger)
+	alertWorker := managementalerts.New(database, nil, logger)
 
 	var workers sync.WaitGroup
-	workers.Add(2)
+	workers.Add(3)
 	go func() {
 		defer workers.Done()
 		collectionWorker.Run(ctx)
@@ -88,6 +90,10 @@ func main() {
 	go func() {
 		defer workers.Done()
 		deliveryWorker.Run(ctx)
+	}()
+	go func() {
+		defer workers.Done()
+		alertWorker.Run(ctx)
 	}()
 
 	serverErrors := make(chan error, 1)
