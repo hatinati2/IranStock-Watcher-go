@@ -154,8 +154,8 @@ type CodalLetter struct {
 }
 
 type CodalSearchResult struct {
-	Total   int          `json:"Total"`
-	Page    int          `json:"Page"`
+	Total   int           `json:"Total"`
+	Page    int           `json:"Page"`
 	Letters []CodalLetter `json:"Letters"`
 }
 
