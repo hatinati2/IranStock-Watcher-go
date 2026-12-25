@@ -30,12 +30,12 @@ func (s *Server) codalTestPOST(w http.ResponseWriter, r *http.Request) {
 	}
 	startDate, err := calendarInputDate(strings.TrimSpace(settings["start_date"]))
 	if err != nil {
-		s.redirectCodalTest(w, "codal_test_error", err.Error())
+		s.redirectCodalTest(w, r, "codal_test_error", err.Error())
 		return
 	}
 	jalaliCutoff, err := jalali.Parse(startDate)
 	if err != nil {
-		s.redirectCodalTest(w, "codal_test_error", "تاریخ شروع پایش معتبر نیست.")
+		s.redirectCodalTest(w, r, "codal_test_error", "تاریخ شروع پایش معتبر نیست.")
 		return
 	}
 	cutoff := jalaliCutoff.Gregorian()
@@ -55,7 +55,7 @@ func (s *Server) codalTestPOST(w http.ResponseWriter, r *http.Request) {
 
 		result, fetchErr := s.codal.SearchFilingsRange(r.Context(), symbol, 1, startDate, toDate)
 		if fetchErr != nil {
-			s.redirectCodalTest(w, "codal_test_error", upstreamErrorMessage("کدال", fetchErr))
+			s.redirectCodalTest(w, r, "codal_test_error", upstreamErrorMessage("کدال", fetchErr))
 			return
 		}
 		eligible := 0
@@ -73,7 +73,7 @@ func (s *Server) codalTestPOST(w http.ResponseWriter, r *http.Request) {
 	if len(summaries) == 0 {
 		summaries = append(summaries, "واچ‌لیست خالی است؛ نمادی برای بررسی وجود ندارد.")
 	}
-	s.redirectCodalTest(w, "codal_test_success", "آزمایش کدال انجام شد؛ "+strings.Join(summaries, " | "))
+	s.redirectCodalTest(w, r, "codal_test_success", "آزمایش کدال انجام شد؛ "+strings.Join(summaries, " | "))
 }
 
 func codalTestPublishedAt(letter marketdata.CodalLetter) string {
