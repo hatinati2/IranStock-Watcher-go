@@ -69,8 +69,6 @@ go_is_supported() {
 if go_is_supported; then
     GO_BIN="$(command -v go)"
     log "Using installed Go: $("$GO_BIN" env GOVERSION)"
-      "$GO_BIN" env GOVERSION
-    )"
 else
     machine="$(uname -m)"
     case "$machine" in
