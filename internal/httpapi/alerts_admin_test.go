@@ -95,10 +95,10 @@ func TestAlertsSettingsRejectReusingMarketBotToken(t *testing.T) {
 	gr := httptest.NewRecorder()
 	server.Handler().ServeHTTP(gr, get)
 	form := url.Values{
-		"csrf": {csrfFromHTML(t, gr.Body.String())},
+		"csrf":                    {csrfFromHTML(t, gr.Body.String())},
 		"alerts_telegram_token":   {sharedToken},
 		"alerts_telegram_chat_id": {"@ops_alerts"},
-		"alerts_enabled": {"1"},
+		"alerts_enabled":          {"1"},
 	}
 	post := httptest.NewRequest(http.MethodPost, "/panel/alerts/save", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")

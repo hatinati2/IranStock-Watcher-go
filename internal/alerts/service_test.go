@@ -77,8 +77,8 @@ func TestAlertWorkerDispatchesOutboxMessage(t *testing.T) {
 	ctx := context.Background()
 	store := openAlertStore(t)
 	if err := store.SaveSettings(ctx, map[string]string{
-		"alerts_enabled": "1",
-		"alerts_telegram_token": testAlertBotToken,
+		"alerts_enabled":          "1",
+		"alerts_telegram_token":   testAlertBotToken,
 		"alerts_telegram_chat_id": "@ops_alerts",
 	}); err != nil {
 		t.Fatal(err)
@@ -131,8 +131,8 @@ func TestAlertWorkerHonorsRateLimitRetryAfter(t *testing.T) {
 	ctx := context.Background()
 	store := openAlertStore(t)
 	if err := store.SaveSettings(ctx, map[string]string{
-		"alerts_enabled": "1",
-		"alerts_telegram_token": testAlertBotToken,
+		"alerts_enabled":          "1",
+		"alerts_telegram_token":   testAlertBotToken,
 		"alerts_telegram_chat_id": "@ops_alerts",
 	}); err != nil {
 		t.Fatal(err)
