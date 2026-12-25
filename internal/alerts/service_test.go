@@ -205,14 +205,12 @@ func openAlertStore(t *testing.T) *storage.Store {
 	t.Cleanup(func() { _ = store.Close() })
 	return store
 }
-
-
 func TestResolveReadsPythonCompatibleAlertStateAndWritesRecoveryEpoch(t *testing.T) {
 	ctx := context.Background()
 	store := openAlertStore(t)
 	if err := store.SaveSettings(ctx, map[string]string{
-		"alerts_enabled": "1",
-		"alerts_telegram_token": testAlertBotToken,
+		"alerts_enabled":          "1",
+		"alerts_telegram_token":   testAlertBotToken,
 		"alerts_telegram_chat_id": "@ops_alerts",
 	}); err != nil {
 		t.Fatal(err)
@@ -223,13 +221,13 @@ func TestResolveReadsPythonCompatibleAlertStateAndWritesRecoveryEpoch(t *testing
 	service.now = func() time.Time { return now }
 	eventKey := "panel.full_backup.telegram"
 	pythonState := map[string]any{
-		"active": true,
-		"first_seen_epoch": epochSeconds(firstSeen),
-		"last_seen_epoch": epochSeconds(now.Add(-time.Minute)),
+		"active":              true,
+		"first_seen_epoch":    epochSeconds(firstSeen),
+		"last_seen_epoch":     epochSeconds(now.Add(-time.Minute)),
 		"last_notified_epoch": epochSeconds(now.Add(-5 * time.Minute)),
-		"count": 3,
-		"title": "ارسال بک‌آپ ناموفق است",
-		"detail": "Telegram upload failed",
+		"count":               3,
+		"title":               "ارسال بک‌آپ ناموفق است",
+		"detail":              "Telegram upload failed",
 	}
 	if err := store.SetState(ctx, stateKey(eventKey), pythonState); err != nil {
 		t.Fatal(err)
@@ -259,8 +257,8 @@ func TestResolveMigratesPreviousGoAlertStateKey(t *testing.T) {
 	ctx := context.Background()
 	store := openAlertStore(t)
 	if err := store.SaveSettings(ctx, map[string]string{
-		"alerts_enabled": "1",
-		"alerts_telegram_token": testAlertBotToken,
+		"alerts_enabled":          "1",
+		"alerts_telegram_token":   testAlertBotToken,
 		"alerts_telegram_chat_id": "@ops_alerts",
 	}); err != nil {
 		t.Fatal(err)
@@ -271,13 +269,13 @@ func TestResolveMigratesPreviousGoAlertStateKey(t *testing.T) {
 	service.now = func() time.Time { return now }
 	eventKey := "legacy-go-alert"
 	legacyState := map[string]any{
-		"active": true,
-		"first_seen_at": firstSeen,
-		"last_seen_at": now.Add(-time.Minute),
+		"active":           true,
+		"first_seen_at":    firstSeen,
+		"last_seen_at":     now.Add(-time.Minute),
 		"last_notified_at": now.Add(-5 * time.Minute),
-		"count": 2,
-		"title": "Legacy Go failure",
-		"detail": "old state",
+		"count":            2,
+		"title":            "Legacy Go failure",
+		"detail":           "old state",
 	}
 	if err := store.SetState(ctx, legacyStateKey(eventKey), legacyState); err != nil {
 		t.Fatal(err)

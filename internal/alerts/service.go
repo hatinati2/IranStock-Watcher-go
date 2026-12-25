@@ -20,11 +20,11 @@ import (
 const (
 	statePrefix       = "alert_event_"
 	legacyStatePrefix = "alerts.event."
-	cooldown     = 15 * time.Minute
-	workerPeriod = 5 * time.Second
-	alertLease   = 60 * time.Second
-	maxAttempts  = 12
-	maxRetry     = 30 * time.Minute
+	cooldown          = 15 * time.Minute
+	workerPeriod      = 5 * time.Second
+	alertLease        = 60 * time.Second
+	maxAttempts       = 12
+	maxRetry          = 30 * time.Minute
 )
 
 var (
@@ -168,7 +168,6 @@ func (s *Service) Resolve(ctx context.Context, eventKey, recoveryTitle string) e
 	previous.ResolvedEpoch = epochSeconds(now)
 	return s.saveEventState(ctx, eventKey, previous)
 }
-
 
 func (s *Service) loadEventState(ctx context.Context, eventKey string) (eventState, bool, error) {
 	var previous eventState

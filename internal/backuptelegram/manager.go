@@ -465,7 +465,6 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 	}
 }
 
-
 func (m *Manager) reportFailure(ctx context.Context, cause error, safeError string) {
 	if m.alerts == nil {
 		return

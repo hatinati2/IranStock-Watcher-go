@@ -256,8 +256,6 @@ func TestSchedulerSetsFirstRunWithoutImmediateUpload(t *testing.T) {
 		t.Fatalf("next run = %.3f, want %.3f", next, want)
 	}
 }
-
-
 func TestScheduledBackupFailureAlertsAndNextSuccessQueuesRecovery(t *testing.T) {
 	ctx := context.Background()
 	failing := true
@@ -288,8 +286,8 @@ func TestScheduledBackupFailureAlertsAndNextSuccessQueuesRecovery(t *testing.T) 
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"alerts_enabled": "1",
-		"alerts_telegram_token": "654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef",
+		"alerts_enabled":          "1",
+		"alerts_telegram_token":   "654321:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef",
 		"alerts_telegram_chat_id": "@ops_alerts",
 	}); err != nil {
 		t.Fatal(err)
