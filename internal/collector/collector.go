@@ -351,7 +351,6 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 	return fetched, inserted, nil
 }
 
-
 const codalProviderBaselineStateKey = "collector.codal.provider_baseline_epoch"
 
 var codalPublicationDateTimePattern = regexp.MustCompile(`\d{4}[/.-]\d{1,2}[/.-]\d{1,2}(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?`)
@@ -920,7 +919,6 @@ func directCodalExternalID(filing marketdata.CodalLetter, watchItem storage.Watc
 	digest := sha1.Sum([]byte(material))
 	return hex.EncodeToString(digest[:])
 }
-
 
 func (c *Collector) collectBrsAPICodal(
 	ctx context.Context,

@@ -483,7 +483,6 @@ func (s *Store) Messages(ctx context.Context, limit int) ([]Message, error) {
 	return messages, nil
 }
 
-
 func (s *Store) MessageExternalIDs(ctx context.Context, source string) (map[string]struct{}, error) {
 	source = strings.TrimSpace(source)
 	if source == "" {

@@ -551,7 +551,7 @@ func TestBrsAPICodalUsesPythonSplitPageBudgetAndPersistentSeenCursor(t *testing.
 	if err := store.SaveSettings(ctx, map[string]string{
 		"start_date": "1405/09/01", "send_history": "1",
 		"codal_provider_enabled": "brsapi_codal",
-		"brsapi_api_key": brsAPITestKey, "brsapi_pages_per_cycle": "4",
+		"brsapi_api_key":         brsAPITestKey, "brsapi_pages_per_cycle": "4",
 	}); err != nil {
 		t.Fatal(err)
 	}
