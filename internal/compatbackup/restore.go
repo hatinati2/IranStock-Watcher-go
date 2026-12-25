@@ -241,51 +241,17 @@ func repointUserBotConfig(data []byte, dbPath string) ([]byte, error) {
 }
 
 func renderApplyScript(result RestoreResult, cfg Config) string {
-	stage := shellQuote(result.StageDir)
-	managerTarget := shellQuote(cfg.ManagerDBPath)
-	userDBTarget := shellQuote(cfg.UserBotDBPath)
-	configTarget := shellQuote(cfg.UserBotConfigPath)
-	envTarget := shellQuote(cfg.GoEnvFile)
-	service := shellQuote(cfg.ServiceName)
-	user := shellQuote(cfg.ServiceUser)
-	group := shellQuote(cfg.ServiceGroup)
-	configInstall := "install -o " + user + " -g " + group + " -m 0600 " +
-		shellQuote(result.UserBotConfigStagePath) + " \"$CONFIG_NEW\"\n" +
-		"mv -f -- \"$CONFIG_NEW\" \"$ENV_CONFIG_TARGET\"\n"
-	return "#!/usr/bin/env bash\nset -Eeuo pipefail\n\n" +
-		"[[ \"${EUID}\" -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }\n" +
-		"STAGE=" + stage + "\n" +
-		"MANAGER_DB=" + managerTarget + "\n" +
-		"USER_BOT_DB=" + userDBTarget + "\n" +
-		"ENV_FILE=" + envTarget + "\n" +
-		"ENV_CONFIG_TARGET=" + configTarget + "\n" +
-		"SERVICE=" + service + "\n" +
-		"STAMP=\"$(date -u +%Y%m%dT%H%M%SZ)\"\n" +
-		"ROLLBACK_DIR=\"$(dirname \"$MANAGER_DB\")/pre-restore-$STAMP\"\n" +
-		"mkdir -p \"$ROLLBACK_DIR\" \"$(dirname \"$USER_BOT_DB\")\" \"$(dirname \"$ENV_FILE\")\" \"$(dirname \"$ENV_CONFIG_TARGET\")\"\n" +
-		"systemctl stop \"$SERVICE\"\n" +
-		"for file in \"$MANAGER_DB\" \"$USER_BOT_DB\" \"$ENV_FILE\" \"$ENV_CONFIG_TARGET\"; do\n" +
-		"  if [[ -f \"$file\" || -L \"$file\" ]]; then cp -a -- \"$file\" \"$ROLLBACK_DIR/\"; fi\n" +
-		"done\n" +
-		"for suffix in -wal -shm; do\n" +
-		"  [[ ! -f \"$MANAGER_DB$suffix\" ]] || cp -a -- \"$MANAGER_DB$suffix\" \"$ROLLBACK_DIR/\"\n" +
-		"  [[ ! -f \"$USER_BOT_DB$suffix\" ]] || cp -a -- \"$USER_BOT_DB$suffix\" \"$ROLLBACK_DIR/\"\n" +
-		"done\n" +
-		"rm -f -- \"$MANAGER_DB-wal\" \"$MANAGER_DB-shm\" \"$USER_BOT_DB-wal\" \"$USER_BOT_DB-shm\"\n" +
-		"MANAGER_NEW=\"$MANAGER_DB.restore-$STAMP\"\n" +
-		"USER_BOT_NEW=\"$USER_BOT_DB.restore-$STAMP\"\n" +
-		"ENV_NEW=\"$ENV_FILE.restore-$STAMP\"\n" +
-		"CONFIG_NEW=\"$ENV_CONFIG_TARGET.restore-$STAMP\"\n" +
-		"install -o " + user + " -g " + group + " -m 0600 \"$STAGE/restore-manager.sqlite3\" \"$MANAGER_NEW\"\n" +
-		"install -o " + user + " -g " + group + " -m 0600 \"$STAGE/restore-user-bot.sqlite3\" \"$USER_BOT_NEW\"\n" +
-		"install -o root -g root -m 0600 \"$STAGE/iranstock-watcher-go.env\" \"$ENV_NEW\"\n" +
-		"mv -f -- \"$MANAGER_NEW\" \"$MANAGER_DB\"\n" +
-		"mv -f -- \"$USER_BOT_NEW\" \"$USER_BOT_DB\"\n" +
-		configInstall +
-		"mv -f -- \"$ENV_NEW\" \"$ENV_FILE\"\n" +
-		"systemctl daemon-reload\n" +
-		"systemctl start \"$SERVICE\"\n" +
-		"echo \"Restore files applied. Previous files are in: $ROLLBACK_DIR\"\n"
+	script := "#!/usr/bin/env bash\nset -Eeuo pipefail\numask 077\n\nSTAGE=@@STAGE@@\nMANAGER_DB=@@MANAGER_DB@@\nUSER_BOT_DB=@@USER_BOT_DB@@\nENV_FILE=@@ENV_FILE@@\nENV_CONFIG_TARGET=@@CONFIG_TARGET@@\nSERVICE=@@SERVICE@@\nSERVICE_USER=@@USER@@\nSERVICE_GROUP=@@GROUP@@\n\nSTOP_ATTEMPTED=0\nBACKUP_COMPLETE=0\nFILES_CHANGED=0\nROLLBACK_DIR=''\nTEMP_FILES=()\n\ndie() {\n  printf 'Restore aborted: %s\\n' \"$1\" >&2\n  return 1\n}\n\ndirectory_chain_safe() {\n  local dir=\"$1\"\n  [[ \"$dir\" == /* ]] || return 1\n  while [[ \"$dir\" != \"/\" ]]; do\n    [[ ! -L \"$dir\" ]] || return 1\n    if [[ -e \"$dir\" ]]; then\n      [[ -d \"$dir\" ]] || return 1\n    fi\n    dir=\"$(dirname -- \"$dir\")\"\n  done\n}\n\ntarget_path_safe() {\n  local path=\"$1\"\n  [[ \"$path\" == /* && \"$path\" != \"/\" ]] || return 1\n  [[ \"$path\" != *$'\\n'* && \"$path\" != *$'\\r'* ]] || return 1\n  case \"$path\" in\n    *'/../'*|*/..|*'/./'*|*/.) return 1 ;;\n  esac\n  directory_chain_safe \"$(dirname -- \"$path\")\" || return 1\n  [[ ! -L \"$path\" ]] || return 1\n  [[ ! -e \"$path\" || -f \"$path\" ]] || return 1\n}\n\nensure_directory() {\n  local dir=\"$1\" owner=\"$2\" group=\"$3\"\n  local current=\"/\" remaining=\"${dir#/}\" part\n  [[ \"$dir\" == /* ]] || return 1\n  while [[ -n \"$remaining\" ]]; do\n    part=\"${remaining%%/*}\"\n    if [[ \"$remaining\" == */* ]]; then\n      remaining=\"${remaining#*/}\"\n    else\n      remaining=''\n    fi\n    [[ -n \"$part\" && \"$part\" != \".\" && \"$part\" != \"..\" ]] || return 1\n    current=\"${current%/}/$part\"\n    [[ ! -L \"$current\" ]] || return 1\n    if [[ -e \"$current\" ]]; then\n      [[ -d \"$current\" ]] || return 1\n    else\n      mkdir -m 0750 -- \"$current\"\n      chown \"$owner:$group\" -- \"$current\"\n    fi\n  done\n}\n\nbackup_one() {\n  local source=\"$1\" name=\"$2\"\n  [[ ! -L \"$source\" ]] || die \"refusing symbolic link: $source\"\n  if [[ -e \"$source\" ]]; then\n    [[ -f \"$source\" ]] || die \"refusing non-regular file: $source\"\n    cp -- \"$source\" \"$ROLLBACK_DIR/$name\"\n    chmod 0600 \"$ROLLBACK_DIR/$name\"\n    : > \"$ROLLBACK_DIR/$name.present\"\n  fi\n}\n\nreplace_file() {\n  local source=\"$1\" destination=\"$2\" owner=\"$3\" group=\"$4\"\n  local temporary\n  temporary=\"$(mktemp \"${destination}.restore.XXXXXX\")\"\n  TEMP_FILES+=(\"$temporary\")\n  install -o \"$owner\" -g \"$group\" -m 0600 -- \"$source\" \"$temporary\"\n  mv -fT -- \"$temporary\" \"$destination\"\n}\n\nrestore_one() {\n  local name=\"$1\" destination=\"$2\" owner=\"$3\" group=\"$4\"\n  if [[ -f \"$ROLLBACK_DIR/$name.present\" ]]; then\n    [[ -f \"$ROLLBACK_DIR/$name\" && ! -L \"$ROLLBACK_DIR/$name\" ]] || return 1\n    replace_file \"$ROLLBACK_DIR/$name\" \"$destination\" \"$owner\" \"$group\"\n  else\n    rm -f -- \"$destination\"\n  fi\n}\n\nrestore_all() {\n  local failed=0\n  restore_one manager.db \"$MANAGER_DB\" \"$SERVICE_USER\" \"$SERVICE_GROUP\" || failed=1\n  restore_one manager-wal \"$MANAGER_DB-wal\" \"$SERVICE_USER\" \"$SERVICE_GROUP\" || failed=1\n  restore_one manager-shm \"$MANAGER_DB-shm\" \"$SERVICE_USER\" \"$SERVICE_GROUP\" || failed=1\n  restore_one user-bot.db \"$USER_BOT_DB\" \"$SERVICE_USER\" \"$SERVICE_GROUP\" || failed=1\n  restore_one user-bot-wal \"$USER_BOT_DB-wal\" \"$SERVICE_USER\" \"$SERVICE_GROUP\" || failed=1\n  restore_one user-bot-shm \"$USER_BOT_DB-shm\" \"$SERVICE_USER\" \"$SERVICE_GROUP\" || failed=1\n  restore_one user-bot.env \"$ENV_CONFIG_TARGET\" \"$SERVICE_USER\" \"$SERVICE_GROUP\" || failed=1\n  restore_one go.env \"$ENV_FILE\" root root || failed=1\n  return \"$failed\"\n}\n\ncleanup_temporaries() {\n  local temporary\n  for temporary in \"${TEMP_FILES[@]}\"; do\n    rm -f -- \"$temporary\"\n  done\n}\n\non_error() {\n  local status=\"${1:-1}\"\n  trap - ERR INT TERM\n  set +e\n  cleanup_temporaries\n  if [[ \"$STOP_ATTEMPTED\" -eq 1 ]]; then\n    if [[ \"$FILES_CHANGED\" -eq 1 && \"$BACKUP_COMPLETE\" -eq 1 ]]; then\n      printf 'Restore failed; rolling back original files...\\n' >&2\n      if restore_all; then\n        if systemctl daemon-reload && systemctl start \"$SERVICE\" && systemctl is-active --quiet \"$SERVICE\"; then\n          printf 'Original files restored and service started. Rollback files: %s\\n' \"$ROLLBACK_DIR\" >&2\n        else\n          systemctl stop \"$SERVICE\" >/dev/null 2>&1 || true\n          printf 'Original files restored, but the service could not be verified as started.\\n' >&2\n          printf 'Service left stopped. Rollback files: %s\\n' \"$ROLLBACK_DIR\" >&2\n        fi\n      else\n        systemctl stop \"$SERVICE\" >/dev/null 2>&1 || true\n        printf 'CRITICAL: automatic rollback was incomplete; service left stopped.\\n' >&2\n        printf 'Manual recovery files: %s\\n' \"$ROLLBACK_DIR\" >&2\n      fi\n    else\n      systemctl start \"$SERVICE\" >/dev/null 2>&1 || true\n      printf 'No live files were changed; the original service start was attempted.\\n' >&2\n      [[ -z \"$ROLLBACK_DIR\" ]] || printf 'Rollback workspace: %s\\n' \"$ROLLBACK_DIR\" >&2\n    fi\n  fi\n  exit \"$status\"\n}\n\ntrap 'on_error $?' ERR\ntrap 'on_error 130' INT\ntrap 'on_error 143' TERM\n\n[[ \"$EUID\" -eq 0 ]] || die 'run this script as root'\n[[ -d \"$STAGE\" && ! -L \"$STAGE\" ]] || die 'restore staging directory is missing or unsafe'\ndirectory_chain_safe \"$STAGE\" || die 'restore staging path contains a symlink or non-directory component'\nfor staged in \\\n  \"$STAGE/restore-manager.sqlite3\" \\\n  \"$STAGE/restore-user-bot.sqlite3\" \\\n  \"$STAGE/restore-user-bot.env\" \\\n  \"$STAGE/iranstock-watcher-go.env\"; do\n  [[ -f \"$staged\" && ! -L \"$staged\" ]] || die \"missing or unsafe staged file: $staged\"\ndone\n\nfor target in \"$MANAGER_DB\" \"$USER_BOT_DB\" \"$ENV_CONFIG_TARGET\" \"$ENV_FILE\"; do\n  target_path_safe \"$target\" || die \"unsafe destination path: $target\"\ndone\nfor sidecar in \"$MANAGER_DB-wal\" \"$MANAGER_DB-shm\" \"$USER_BOT_DB-wal\" \"$USER_BOT_DB-shm\"; do\n  [[ ! -L \"$sidecar\" ]] || die \"refusing symbolic link: $sidecar\"\n  [[ ! -e \"$sidecar\" || -f \"$sidecar\" ]] || die \"refusing non-regular file: $sidecar\"\ndone\n\nensure_directory \"$(dirname -- \"$MANAGER_DB\")\" \"$SERVICE_USER\" \"$SERVICE_GROUP\"\nensure_directory \"$(dirname -- \"$USER_BOT_DB\")\" \"$SERVICE_USER\" \"$SERVICE_GROUP\"\nensure_directory \"$(dirname -- \"$ENV_CONFIG_TARGET\")\" \"$SERVICE_USER\" \"$SERVICE_GROUP\"\nensure_directory \"$(dirname -- \"$ENV_FILE\")\" root root\n\nROLLBACK_BASE=\"$(dirname -- \"$MANAGER_DB\")\"\nSTAMP=\"$(date -u +%Y%m%dT%H%M%SZ)\"\nROLLBACK_DIR=\"$(mktemp -d \"$ROLLBACK_BASE/pre-restore-$STAMP.XXXXXX\")\"\nchmod 0700 \"$ROLLBACK_DIR\"\n\nSTOP_ATTEMPTED=1\nsystemctl stop \"$SERVICE\"\n\nbackup_one \"$MANAGER_DB\" manager.db\nbackup_one \"$MANAGER_DB-wal\" manager-wal\nbackup_one \"$MANAGER_DB-shm\" manager-shm\nbackup_one \"$USER_BOT_DB\" user-bot.db\nbackup_one \"$USER_BOT_DB-wal\" user-bot-wal\nbackup_one \"$USER_BOT_DB-shm\" user-bot-shm\nbackup_one \"$ENV_CONFIG_TARGET\" user-bot.env\nbackup_one \"$ENV_FILE\" go.env\nBACKUP_COMPLETE=1\n\n# From this point every failure invokes a full file-and-service rollback.\nFILES_CHANGED=1\nrm -f -- \"$MANAGER_DB-wal\" \"$MANAGER_DB-shm\" \"$USER_BOT_DB-wal\" \"$USER_BOT_DB-shm\"\nreplace_file \"$STAGE/restore-manager.sqlite3\" \"$MANAGER_DB\" \"$SERVICE_USER\" \"$SERVICE_GROUP\"\nreplace_file \"$STAGE/restore-user-bot.sqlite3\" \"$USER_BOT_DB\" \"$SERVICE_USER\" \"$SERVICE_GROUP\"\nreplace_file \"$STAGE/restore-user-bot.env\" \"$ENV_CONFIG_TARGET\" \"$SERVICE_USER\" \"$SERVICE_GROUP\"\nreplace_file \"$STAGE/iranstock-watcher-go.env\" \"$ENV_FILE\" root root\n\nsystemctl daemon-reload\nsystemctl start \"$SERVICE\"\nsystemctl is-active --quiet \"$SERVICE\"\n\ncleanup_temporaries\nprintf 'Restore applied and service is active. Previous files: %s\\n' \"$ROLLBACK_DIR\"\n"
+	return strings.NewReplacer(
+		"@@STAGE@@", shellQuote(result.StageDir),
+		"@@MANAGER_DB@@", shellQuote(cfg.ManagerDBPath),
+		"@@USER_BOT_DB@@", shellQuote(cfg.UserBotDBPath),
+		"@@ENV_FILE@@", shellQuote(cfg.GoEnvFile),
+		"@@CONFIG_TARGET@@", shellQuote(cfg.UserBotConfigPath),
+		"@@SERVICE@@", shellQuote(cfg.ServiceName),
+		"@@USER@@", shellQuote(cfg.ServiceUser),
+		"@@GROUP@@", shellQuote(cfg.ServiceGroup),
+	).Replace(script)
 }
 
 func prepareManagerDatabase(raw []byte, tempDir string) ([]byte, error) {
