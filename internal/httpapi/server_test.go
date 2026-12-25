@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
 
@@ -498,5 +499,101 @@ func TestMessagesPageRequiresAuthentication(t *testing.T) {
 	server.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "تاریخچه پیام‌ها") {
 		t.Fatalf("messages page status %d", rec.Code)
+	}
+}
+
+
+func TestTSETMCSymbolSearchAndAddToWatchlist(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/Instrument/GetInstrumentSearch/فولاد") {
+			t.Fatalf("unexpected TSETMC request path: %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"instrumentSearch":[
+			{"insCode":"12345678901234567","lVal18AFC":"فولاد","lVal30":"فولاد مبارکه اصفهان","flowTitle":"بازار بورس"}
+		]}`))
+	}))
+	defer upstream.Close()
+
+	server := newTestServer(t, "/panel")
+	server.tsetmc = marketdata.NewTSETMCClient(upstream.Client(), upstream.URL)
+	cookie := loginAsAdmin(t, server)
+
+	search := httptest.NewRequest(http.MethodGet, "/panel/symbols?q="+url.QueryEscape("فولاد"), nil)
+	search.AddCookie(cookie)
+	searchRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(searchRec, search)
+	if searchRec.Code != http.StatusOK || !strings.Contains(searchRec.Body.String(), "فولاد مبارکه اصفهان") {
+		t.Fatalf("symbol search page failed: status=%d body=%s", searchRec.Code, searchRec.Body.String())
+	}
+
+	csrf := csrfFromHTML(t, searchRec.Body.String())
+	form := url.Values{
+		"csrf":     {csrf},
+		"ins_code": {"12345678901234567"},
+		"symbol":   {"فولاد"},
+		"name":     {"فولاد مبارکه اصفهان"},
+		"flow":     {"بازار بورس"},
+	}
+	add := httptest.NewRequest(http.MethodPost, "/panel/watchlist/add", strings.NewReader(form.Encode()))
+	add.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	add.AddCookie(cookie)
+	addRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(addRec, add)
+	if addRec.Code != http.StatusSeeOther {
+		t.Fatalf("add from search result failed: status=%d body=%s", addRec.Code, addRec.Body.String())
+	}
+	items, err := server.store.Watchlist(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Symbol != "فولاد" || items[0].InstrumentCode != "12345678901234567" {
+		t.Fatalf("unexpected watchlist after adding search result: %#v", items)
+	}
+}
+
+func TestCodalPageSearchesAndRestrictsExternalLinks(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/search/v2/q" || r.URL.Query().Get("Symbol") != "وبملت" ||
+			r.URL.Query().Get("PageNumber") != "1" || r.URL.Query().Get("search") != "true" {
+			t.Fatalf("unexpected Codal endpoint/query: %s?%s", r.URL.Path, r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"Total":21,"Page":1,"Letters":[
+			{"TracingNo":1278431,"Symbol":"وبملت","CompanyName":"بانک ملت","Title":"گزارش فعالیت ماهانه","LetterCode":"ن-۱۰","PublishDateTime":"۱۴۰۳/۰۹/۱۴","Url":"/Reports/Decision.aspx?LetterSerial=abc","PdfUrl":"DownloadFile.aspx?hs=abc"},
+			{"TracingNo":1278432,"Symbol":"وبملت","CompanyName":"بانک ملت","Title":"لینک نامعتبر","LetterCode":"ن-۱۱","PublishDateTime":"۱۴۰۳/۰۹/۱۵","Url":"https://evil.example/attack"}
+		]}`))
+	}))
+	defer upstream.Close()
+
+	server := newTestServer(t, "/panel")
+	server.codal = marketdata.NewCodalClient(upstream.Client(), upstream.URL+"/api/search/v2/q")
+	cookie := loginAsAdmin(t, server)
+	req := httptest.NewRequest(http.MethodGet, "/panel/codal?symbol="+url.QueryEscape("وبملت"), nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "گزارش فعالیت ماهانه") {
+		t.Fatalf("Codal page failed: status=%d body=%s", rec.Code, body)
+	}
+	if !strings.Contains(body, "https://www.codal.ir/Reports/Decision.aspx?LetterSerial=abc") ||
+		!strings.Contains(body, "https://www.codal.ir/DownloadFile.aspx?hs=abc") {
+		t.Fatalf("expected safe Codal URLs were not rendered: %s", body)
+	}
+	if strings.Contains(body, "evil.example") {
+		t.Fatalf("untrusted external host was rendered as a Codal link: %s", body)
+	}
+	if !strings.Contains(body, "صفحه بعد") {
+		t.Fatalf("pagination link was not rendered: %s", body)
+	}
+}
+
+func TestMarketDataPagesRequireAuthentication(t *testing.T) {
+	server := newTestServer(t, "/panel")
+	for _, path := range []string{"/panel/symbols", "/panel/codal"} {
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/panel/login" {
+			t.Fatalf("anonymous %s request = %d %q", path, rec.Code, rec.Header().Get("Location"))
+		}
 	}
 }
