@@ -20,7 +20,7 @@ func TestBackupTelegramSavePersistsPrivateChannelAndNeverRendersToken(t *testing
 	cookie, csrf := loginTestAdmin(t, server)
 	form := url.Values{
 		"csrf": {csrf}, "bot_token": {backupAdminBotToken},
-		"channel_id": {"https://t.me/c/1234567890/8080"},
+		"channel_id":       {"https://t.me/c/1234567890/8080"},
 		"interval_minutes": {"30"}, "enabled": {"on"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/panel/full-backup/telegram/save", strings.NewReader(form.Encode()))

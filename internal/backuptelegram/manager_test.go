@@ -255,4 +255,3 @@ func TestSchedulerSetsFirstRunWithoutImmediateUpload(t *testing.T) {
 		t.Fatalf("next run = %.3f, want %.3f", next, want)
 	}
 }
-

@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	configFilename         = "full-backup-telegram.json"
+	configFilename          = "full-backup-telegram.json"
 	configMaxBytes          = 16 << 10
 	minIntervalMinutes      = 15
 	maxIntervalMinutes      = 10080
@@ -217,7 +217,7 @@ func (m *Manager) Save(values url.Values) error {
 		}
 		var next any
 		if enabled {
-			next = float64(time.Now().Add(time.Duration(interval) * time.Minute).UnixNano()) / float64(time.Second)
+			next = float64(time.Now().Add(time.Duration(interval)*time.Minute).UnixNano()) / float64(time.Second)
 		}
 		if err := m.store.SetState(ctx, nextRunStateKey, next); err != nil {
 			return err
@@ -408,7 +408,7 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 		}
 		epoch, valid := stateEpoch(next)
 		if !found || !valid || epoch == 0 {
-			nextEpoch := float64(completedAt.Add(time.Duration(config.IntervalMinutes) * time.Minute).UnixNano()) / float64(time.Second)
+			nextEpoch := float64(now.Add(time.Duration(config.IntervalMinutes)*time.Minute).UnixNano()) / float64(time.Second)
 			if err := m.store.SetState(ctx, nextRunStateKey, nextEpoch); err != nil {
 				m.logger.Warn("could not initialize full backup schedule", "error_type", fmt.Sprintf("%T", err))
 			}
@@ -441,7 +441,7 @@ func (m *Manager) runCycle(ctx context.Context, now time.Time) {
 		_ = m.store.SetState(ctx, lastSizeStateKey, size)
 	}
 	if config.Enabled {
-		nextEpoch := float64(now.Add(time.Duration(config.IntervalMinutes) * time.Minute).UnixNano()) / float64(time.Second)
+		nextEpoch := float64(completedAt.Add(time.Duration(config.IntervalMinutes)*time.Minute).UnixNano()) / float64(time.Second)
 		_ = m.store.SetState(ctx, nextRunStateKey, nextEpoch)
 	} else {
 		_ = m.store.SetState(ctx, nextRunStateKey, nil)

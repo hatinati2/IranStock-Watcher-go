@@ -63,7 +63,7 @@ func (c *Client) GetChatMember(ctx context.Context, token, destination string, u
 		OK          bool   `json:"ok"`
 		Description string `json:"description"`
 		ErrorCode   int    `json:"error_code"`
-		Result struct {
+		Result      struct {
 			Status          string `json:"status"`
 			CanPostMessages *bool  `json:"can_post_messages"`
 		} `json:"result"`
@@ -86,7 +86,7 @@ func (c *Client) GetChatMember(ctx context.Context, token, destination string, u
 		return ChatMemberInfo{}, &APIError{
 			Code: code, Description: description,
 			RetryAfter: telegramRetryAfter(result.Parameters.RetryAfter, resp.Header.Get("Retry-After")),
-			temporary: code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
+			temporary:  code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
 		}
 	}
 	if result.Result.Status == "" {
@@ -164,7 +164,7 @@ func (c *Client) SendDocument(ctx context.Context, token, destination, filename 
 		OK          bool   `json:"ok"`
 		Description string `json:"description"`
 		ErrorCode   int    `json:"error_code"`
-		Result struct {
+		Result      struct {
 			MessageID int64 `json:"message_id"`
 		} `json:"result"`
 		Parameters struct {
@@ -187,7 +187,7 @@ func (c *Client) SendDocument(ctx context.Context, token, destination, filename 
 		return 0, &APIError{
 			Code: code, Description: description,
 			RetryAfter: telegramRetryAfter(result.Parameters.RetryAfter, resp.Header.Get("Retry-After")),
-			temporary: code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
+			temporary:  code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
 		}
 	}
 	if result.Result.MessageID <= 0 {
