@@ -178,6 +178,10 @@ func TestWorkerSendsQueuedDeliveryAndMarksItSent(t *testing.T) {
 	if len(messages) != 1 || messages[0].SentCount != 1 || messages[0].PendingCount != 0 || messages[0].DeliveryStatus != "ارسال شد" {
 		t.Fatalf("delivery was not marked sent: %#v", messages)
 	}
+	var telegramError string
+	if found, err := store.GetState(ctx, "telegram_last_error", &telegramError); err != nil || !found || telegramError != "" {
+		t.Fatalf("successful Telegram cycle should clear last error: found=%v error=%q err=%v", found, telegramError, err)
+	}
 }
 
 func TestWorkerSchedulesRateLimitedDeliveryForRetry(t *testing.T) {
@@ -207,6 +211,10 @@ func TestWorkerSchedulesRateLimitedDeliveryForRetry(t *testing.T) {
 	}
 	if result.Retried != 1 || result.Failed != 0 {
 		t.Fatalf("unexpected rate-limit handling: %#v", result)
+	}
+	var telegramError string
+	if found, err := store.GetState(ctx, "telegram_last_error", &telegramError); err != nil || !found || !strings.Contains(telegramError, "429") {
+		t.Fatalf("rate limit should persist Telegram error: found=%v error=%q err=%v", found, telegramError, err)
 	}
 	pending, sending, failed, err := store.DeliveryCounts(ctx)
 	if err != nil {

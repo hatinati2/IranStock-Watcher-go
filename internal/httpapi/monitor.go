@@ -102,6 +102,12 @@ func (s *Server) apiStatusGET(w http.ResponseWriter, r *http.Request) {
 	if s.monitor != nil {
 		payload.Running = s.monitor.Running()
 	}
+	if found, err := s.store.GetState(r.Context(), "telegram_last_error", &payload.TelegramError); err != nil {
+		http.Error(w, "خواندن وضعیت تلگرام ناموفق بود.", http.StatusInternalServerError)
+		return
+	} else if !found {
+		payload.TelegramError = ""
+	}
 	writeJSON(w, http.StatusOK, payload)
 }
 

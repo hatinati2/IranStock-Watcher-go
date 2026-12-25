@@ -70,6 +70,14 @@ func loginTestAdmin(t *testing.T, server *Server) (*http.Cookie, string) {
 		t.Fatalf("login POST status = %d, want 303; body=%s", loginPostResponse.Code, loginPostResponse.Body.String())
 	}
 	authCookie := loginPostResponse.Result().Cookies()[0]
+	dashboardRequest := httptest.NewRequest(http.MethodGet, "/panel/", nil)
+	dashboardRequest.AddCookie(authCookie)
+	dashboardResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(dashboardResponse, dashboardRequest)
+	if dashboardResponse.Code != http.StatusOK {
+		t.Fatalf("authenticated dashboard status = %d, want 200", dashboardResponse.Code)
+	}
+	csrf = csrfFromHTML(t, dashboardResponse.Body.String())
 	return authCookie, csrf
 }
 

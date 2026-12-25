@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"strings"
@@ -64,7 +65,25 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-func (w *Worker) RunOnce(ctx context.Context) (CycleResult, error) {
+func (w *Worker) RunOnce(ctx context.Context) (result CycleResult, cycleErr error) {
+	lastError := ""
+	defer func() {
+		if cycleErr != nil {
+			lastError = cycleErr.Error()
+		}
+		updateCtx := ctx
+		cancel := func() {}
+		if ctx.Err() != nil {
+			updateCtx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
+		}
+		defer cancel()
+		if len(lastError) > 500 {
+			lastError = lastError[:500]
+		}
+		if err := w.store.SetState(updateCtx, "telegram_last_error", lastError); err != nil {
+			cycleErr = errors.Join(cycleErr, fmt.Errorf("persist Telegram worker status: %w", err))
+		}
+	}()
 	settings, err := w.store.Settings(ctx)
 	if err != nil {
 		return CycleResult{}, err
@@ -95,6 +114,7 @@ func (w *Worker) RunOnce(ctx context.Context) (CycleResult, error) {
 			w.logger.Info("Telegram delivery sent",
 				"delivery_id", item.ID, "source", item.Message.Source, "symbol", item.Message.Symbol)
 		} else {
+			lastError = sendErr.Error()
 			apiErr := new(APIError)
 			permanent := !errors.As(sendErr, &apiErr) || !apiErr.Temporary() || item.Attempts >= maxAttempts
 			retryAt := now.Add(retryDelay(item.Attempts))
