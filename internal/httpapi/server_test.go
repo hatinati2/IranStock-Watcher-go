@@ -747,6 +747,9 @@ func TestDashboardStatusAndMessagesAPIsMatchPythonKeys(t *testing.T) {
 	if err != nil || !inserted {
 		t.Fatalf("enqueue dashboard message: inserted=%v err=%v", inserted, err)
 	}
+	if err := server.store.SetState(context.Background(), "telegram_last_error", "Telegram gateway unavailable"); err != nil {
+		t.Fatalf("save Telegram last error: %v", err)
+	}
 	cookie, _ := loginTestAdmin(t, server)
 
 	statusRequest := httptest.NewRequest(http.MethodGet, "/panel/api/status", nil)
@@ -767,6 +770,9 @@ func TestDashboardStatusAndMessagesAPIsMatchPythonKeys(t *testing.T) {
 	}
 	if status["running"] != true || status["pending"] != float64(1) || status["messages"] != float64(1) {
 		t.Fatalf("unexpected status values: %#v", status)
+	}
+	if status["telegram_error"] != "Telegram gateway unavailable" {
+		t.Fatalf("telegram_error = %#v, want persisted worker error", status["telegram_error"])
 	}
 
 	messagesRequest := httptest.NewRequest(http.MethodGet, "/panel/api/messages", nil)
