@@ -580,7 +580,7 @@ func TestCodalPageSearchesAndRestrictsExternalLinks(t *testing.T) {
 		"https://www.codal.ir/DownloadFile.aspx?hs=abc",
 		"https://www.codal.ir/DownloadFile.aspx?type=xls",
 		"https://www.codal.ir/Attachments/monthly.xlsx",
-		"https://www.codal.ir/ReportList.aspx?search&TracingNo=1278432",
+		"https://www.codal.ir/ReportList.aspx?search&amp;TracingNo=1278432",
 		"تاریخ ارسال: ۱۴۰۳/۰۹/۱۳",
 		"شناسه پیگیری:",
 		"دریافت Excel",
