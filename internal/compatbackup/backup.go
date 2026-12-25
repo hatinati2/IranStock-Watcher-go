@@ -185,8 +185,7 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	if err != nil {
 		return nil, fmt.Errorf("encode Python-compatible environment: %w", err)
 	}
-	members[PanelEnvMember] = append(envBytes, '
-')
+	members[PanelEnvMember] = append(envBytes, '\n')
 
 	var uncompressedTotal int64
 	for _, data := range members {
@@ -217,8 +216,7 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	if err != nil {
 		return nil, fmt.Errorf("encode backup manifest: %w", err)
 	}
-	members[ManifestMember] = append(manifestBytes, '
-')
+	members[ManifestMember] = append(manifestBytes, '\n')
 
 	var output bytes.Buffer
 	zw := zip.NewWriter(&output)
