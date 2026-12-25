@@ -200,9 +200,9 @@ func TestSendHistorySuppressesInitialQueueButNotNewMessages(t *testing.T) {
 	}
 	defer store.Close()
 	if err := store.SaveSettings(ctx, map[string]string{
-		"send_history": "0",
-		"codal_enabled": "0",
-		"telegram_token": "configured-token",
+		"send_history":               "0",
+		"codal_enabled":              "0",
+		"telegram_token":             "configured-token",
 		"telegram_tsetmc_channel_id": "@market",
 	}); err != nil {
 		t.Fatal(err)
