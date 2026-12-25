@@ -59,6 +59,15 @@ chmod 0755 "$new_binary"
 cp -f "$BINARY" "$old_binary"
 mv -f "$new_binary" "$BINARY"
 
+# Migrate only the former project default; preserve any administrator-selected address or port.
+if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
+    sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
+fi
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
+HEALTH_PORT="${HTTP_ADDR##*:}"
+
 if [[ "$was_active" -eq 1 ]]; then
     log "Restarting previously active service"
     if ! systemctl restart "$SERVICE_NAME"; then
@@ -68,16 +77,6 @@ if [[ "$was_active" -eq 1 ]]; then
         die "Restart failed; previous binary and source revision restored."
     fi
 
-    # shellcheck disable=SC1090
-    source "$ENV_FILE"
-    # Migrate only the former project default; keep an explicitly chosen address or port.
-    if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
-        sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
-    fi
-    # shellcheck disable=SC1090
-    source "$ENV_FILE"
-    HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
-    HEALTH_PORT="${HTTP_ADDR##*:}"
     healthy=0
     for attempt in $(seq 1 15); do
         if systemctl is-active --quiet "$SERVICE_NAME" && curl -fsS --max-time 2 "http://127.0.0.1:${HEALTH_PORT}/healthz" >/dev/null; then
