@@ -6,7 +6,7 @@
 curl -fsSL https://raw.githubusercontent.com/hatinati2/IranStock-Watcher-go/main/install.sh | sudo bash
 ```
 
-در نصب تازه، پورت و مسیر پنل پرسیده می‌شود. نمونه آدرس:
+در نصب تازه، پورت، مسیر پنل و اطلاعات مدیر Go پرسیده می‌شود. رمز عبور حداقل ۱۲ نویسه است و فقط hash آن در فایل تنظیمات محافظت‌شده ذخیره می‌شود. پس از نصب، صفحه ورود در نمونه آدرس زیر در دسترس است:
 
 ```text
 http://IP-SERVER:8080/iranstock/
@@ -43,7 +43,7 @@ sudo bash /opt/iranstock-watcher-go/app/uninstall.sh
 
 راهنمای کامل: [docs/OPERATIONS_FA.md](docs/OPERATIONS_FA.md)
 
-> وب‌سرور فقط HTTP است و روی `0.0.0.0:PORT` گوش می‌دهد. مسیر URL با `PANEL_PATH` تنظیم می‌شود. داده‌های نسخه Go در `/var/lib/iranstock-watcher-go/data/iranstock.db` ذخیره می‌شوند و به دیتابیس نسخه Python دست نمی‌زنند. صفحه فعلی موقت است و پنل مدیریتی کامل هنوز منتقل نشده است.
+> وب‌سرور فقط HTTP است و روی `0.0.0.0:PORT` گوش می‌دهد. مسیر URL با `PANEL_PATH` تنظیم می‌شود. داده‌های Go در `/var/lib/iranstock-watcher-go/data/iranstock.db` ذخیره می‌شوند. ورود مدیر، نشست امضاشده، CSRF و محدودیت تلاش ورود پیاده‌سازی شده‌اند؛ سایر امکانات بازار هنوز در حال انتقال‌اند. نسخه Python مستقل و دست‌نخورده می‌ماند.
 
 ---
 
@@ -60,7 +60,7 @@ sudo bash /opt/iranstock-watcher-go/app/uninstall.sh
 
 ## وضعیت فعلی
 
-این مخزن شامل زیرساخت HTTP، مسیر پایه قابل تنظیم، صفحه موقت، مسیرهای سلامت و CI است. قابلیت‌های اصلی بازار و پنل مدیریتی نسخه Python هنوز منتقل نشده‌اند.
+این مخزن شامل زیرساخت HTTP، SQLite مستقل، صفحه ورود مدیر، نشست‌های امضاشده، CSRF، محدودسازی ورود، مسیرهای سلامت و CI است. قابلیت‌های اصلی بازار و بخش‌های مدیریتی بعدی هنوز در حال انتقال‌اند.
 
 ## مسیر URL
 
@@ -79,7 +79,20 @@ http://IP-SERVER:8080/iranstock/
 
 مسیرهای health نیز زیر همین prefix هستند: `/iranstock/healthz` و `/iranstock/readyz`.
 
-## اجرای توسعه
+## تنظیم ورود مدیر در محیط توسعه
+
+برای اجرا باید سه متغیر `ADMIN_USER`، `ADMIN_PASSWORD_HASH` و `SESSION_SECRET` تنظیم شوند. هش رمز را با ابزار پروژه می‌توان ساخت:
+
+```bash
+read -rsp "رمز مدیر: " ADMIN_PASSWORD; echo
+HASH="$(printf '%s' "$ADMIN_PASSWORD" | go run ./cmd/password-hash)"
+unset ADMIN_PASSWORD
+export ADMIN_USER=admin
+export ADMIN_PASSWORD_HASH="$HASH"
+export SESSION_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \\n')"
+```
+
+سپس سرور را اجرا کنید:
 
 ```bash
 HTTP_ADDR=0.0.0.0:8080 PANEL_PATH=/iranstock go run ./cmd/server

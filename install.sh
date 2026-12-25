@@ -26,6 +26,25 @@ read_tty_default() {
     printf '%s' "${value:-$default}"
 }
 
+read_tty_secret() {
+    local prompt="$1" value=""
+    [[ -r /dev/tty ]] || return 1
+    read -r -s -p "$prompt" value </dev/tty || return 1
+    printf '\n' >/dev/tty
+    printf '%s' "$value"
+}
+
+set_env_value() {
+    local key="$1" value="$2" temp_file
+    temp_file="$(mktemp)"
+    if [[ -f "$ENV_FILE" ]]; then
+        grep -v "^${key}=" "$ENV_FILE" > "$temp_file" || true
+    fi
+    printf "%s='%s'\n" "$key" "$value" >> "$temp_file"
+    install -m 0600 -o root -g root "$temp_file" "$ENV_FILE"
+    rm -f "$temp_file"
+}
+
 normalize_panel_path() {
     local value="$1" segment
     [[ "$value" == /* ]] || value="/$value"
@@ -115,10 +134,13 @@ fi
 
 log "Building Go application"
 tmp_binary="${BIN_DIR}/.iranstock-watcher-go.new"
+tmp_hash_binary="${BIN_DIR}/.iranstock-password-hash.new"
 (cd "$APP_DIR" && "$GO_BIN" build -trimpath -ldflags="-s -w" -o "$tmp_binary" ./cmd/server)
-chmod 0755 "$tmp_binary"
-chown root:root "$tmp_binary"
+(cd "$APP_DIR" && "$GO_BIN" build -trimpath -ldflags="-s -w" -o "$tmp_hash_binary" ./cmd/password-hash)
+chmod 0755 "$tmp_binary" "$tmp_hash_binary"
+chown root:root "$tmp_binary" "$tmp_hash_binary"
 mv -f "$tmp_binary" "${BIN_DIR}/iranstock-watcher-go"
+mv -f "$tmp_hash_binary" "${BIN_DIR}/iranstock-password-hash"
 
 install -d -m 0755 /etc/default
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -131,7 +153,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
 HTTP_ADDR=0.0.0.0:${port}
 PANEL_PATH=${panel_path}
 ENV
-    chmod 0644 "$ENV_FILE"
+    chmod 0600 "$ENV_FILE"
 else
     if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
         sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
@@ -148,6 +170,37 @@ source "$ENV_FILE"
 HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
 PANEL_PATH="$(normalize_panel_path "${PANEL_PATH:-/iranstock}")" || die "Invalid PANEL_PATH in ${ENV_FILE}"
 HEALTH_PORT="${HTTP_ADDR##*:}"
+
+# Configure Go administrator credentials separately from the Python app.
+ADMIN_USER="${ADMIN_USER:-}"
+ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH:-}"
+SESSION_SECRET="${SESSION_SECRET:-}"
+
+if [[ -z "$ADMIN_USER" ]]; then
+    ADMIN_USER="$(read_tty_default "Go panel admin username" "admin")"
+fi
+[[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,48}$ ]] || die "Admin username must be 3-48 letters, numbers, dot, dash or underscore."
+
+if [[ -z "$ADMIN_PASSWORD_HASH" ]]; then
+    [[ -r /dev/tty ]] || die "Admin password is not configured. Run install.sh interactively or set ADMIN_PASSWORD_HASH in the environment file."
+    admin_password="$(read_tty_secret "Choose Go panel admin password (minimum 12 characters): ")" || die "Could not read admin password."
+    admin_password_confirm="$(read_tty_secret "Confirm Go panel admin password: ")" || die "Could not read password confirmation."
+    [[ "${#admin_password}" -ge 12 ]] || die "Admin password must contain at least 12 characters."
+    [[ "$admin_password" == "$admin_password_confirm" ]] || die "Admin password confirmation does not match."
+    ADMIN_PASSWORD_HASH="$(printf '%s' "$admin_password" | "${BIN_DIR}/iranstock-password-hash")" || die "Could not hash admin password."
+    unset admin_password admin_password_confirm
+fi
+
+if [[ -z "$SESSION_SECRET" ]]; then
+    SESSION_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+fi
+[[ "${#SESSION_SECRET}" -ge 32 ]] || die "SESSION_SECRET must contain at least 32 characters."
+
+set_env_value ADMIN_USER "$ADMIN_USER"
+set_env_value ADMIN_PASSWORD_HASH "$ADMIN_PASSWORD_HASH"
+set_env_value SESSION_SECRET "$SESSION_SECRET"
+chmod 0600 "$ENV_FILE"
+chown root:root "$ENV_FILE"
 
 cat > "$SERVICE_FILE" <<UNIT
 [Unit]
@@ -221,5 +274,5 @@ Installed:
   Health:  http://127.0.0.1:${HEALTH_PORT}${PANEL_PATH}/healthz
 
 No firewall rules were changed. The HTTP listener binds to all IPv4 interfaces by default.
-The path-based landing page is a placeholder until the full management panel is ported.
+The HTTP login page is available. The manager password is stored as a hash in a root-only environment file.
 INFO

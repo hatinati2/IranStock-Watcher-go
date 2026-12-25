@@ -14,7 +14,7 @@ systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
 rm -f "$SERVICE_FILE"
 systemctl daemon-reload
 systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
-rm -f "${APP_ROOT}/bin/iranstock-watcher-go" "${APP_ROOT}/bin/iranstock-watcher-go.previous"
+rm -f "${APP_ROOT}/bin/iranstock-watcher-go" "${APP_ROOT}/bin/iranstock-watcher-go.previous" "${APP_ROOT}/bin/iranstock-password-hash"
 
 if [[ "$PURGE" -eq 1 ]]; then
     read -r -p "This removes source, Go toolchain and service configuration too. Type DELETE to confirm: " answer

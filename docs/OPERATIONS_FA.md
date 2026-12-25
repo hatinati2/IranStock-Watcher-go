@@ -1,6 +1,6 @@
 # راهنمای نصب و مدیریت IranStock Watcher Go
 
-> نسخه فعلی یک landing page موقت، مسیرهای سلامت و زیرساخت HTTP دارد. فرم ورود و پنل کامل هنوز در حال انتقال از نسخه قبلی هستند.
+> صفحه ورود مدیر، نشست امضاشده، CSRF، محدودیت تلاش‌های ورود و داشبورد پایه Go فعال‌اند. امکانات بازار و سایر بخش‌های مدیریتی هنوز کامل منتقل نشده‌اند.
 
 ## نصب تک‌خطی Ubuntu/Debian
 
@@ -8,7 +8,7 @@
 curl -fsSL https://raw.githubusercontent.com/hatinati2/IranStock-Watcher-go/main/install.sh | sudo bash
 ```
 
-در نصب تازه، نصب‌کننده پورت و مسیر پنل را می‌پرسد. نمونه خروجی موردنظر:
+در نصب تازه، نصب‌کننده پورت، مسیر پنل، نام مدیر و رمز مدیر Go را می‌پرسد. رمز باید حداقل ۱۲ نویسه داشته باشد. فقط hash رمز در تنظیمات ذخیره می‌شود؛ متن رمز در فایل نوشته نمی‌شود. نمونه URL ورود:
 
 ```text
 http://IP-SERVER:8080/iranstock/
@@ -27,13 +27,18 @@ sudo nano /etc/default/iranstock-watcher-go
 ```ini
 HTTP_ADDR=0.0.0.0:8080
 PANEL_PATH=/iranstock
+ADMIN_USER=admin
+ADMIN_PASSWORD_HASH='pbkdf2:sha256:...'
+SESSION_SECRET=مقدار-تصادفی-حداقل-۳۲-بایتی
 ```
 
-در این نمونه آدرس ورود به صفحه اصلی:
+در این نمونه آدرس ورود مدیر:
 
 ```text
 http://IP-SERVER:8080/iranstock/
 ```
+
+فایل تنظیمات حاوی hash رمز و کلید نشست است و باید فقط برای root خواندنی باشد (نصب‌کننده مجوز 0600 را تنظیم می‌کند). برای تغییر رمز، hash تازه را با `/opt/iranstock-watcher-go/bin/iranstock-password-hash` از ورودی استاندارد بسازید و مقدار `ADMIN_PASSWORD_HASH` را جایگزین کنید؛ رمز خام را در فایل تنظیمات ننویسید.
 
 پس از تغییر این مقادیر:
 
