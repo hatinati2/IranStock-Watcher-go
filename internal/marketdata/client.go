@@ -111,8 +111,6 @@ func NewTSETMCClient(client *http.Client, baseURL string) *TSETMCClient {
 	}
 }
 
- // SearchUserBotInstruments follows the standalone Python user-bot search.
-
 // SearchUserBotInstruments mirrors the standalone Python user-bot search.
 func (c *TSETMCClient) SearchUserBotInstruments(ctx context.Context, query string) ([]Instrument, error) {
 	query = strings.Join(strings.Fields(strings.TrimSpace(query)), " ")
