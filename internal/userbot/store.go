@@ -322,7 +322,6 @@ func (s *Store) UserSymbols(ctx context.Context, userID int64) ([]Symbol, error)
 	return items, rows.Err()
 }
 
-
 func (s *Store) SubscribedSymbols(ctx context.Context) ([]Symbol, error) {
 	rows, err := s.db.QueryContext(ctx,
 		"SELECT ins_code,MIN(symbol) AS symbol,MIN(name) AS name FROM user_bot_symbols "+

@@ -20,13 +20,13 @@ type TSETMCMessageSource interface {
 }
 
 type TSETMCCollectionSummary struct {
-	Symbols               int
-	MessagesSeen          int
-	NewMessages           int
-	DeliveriesQueued      int
-	AlreadyStoredSkipped  int
-	Errors                int
-	Duration              time.Duration
+	Symbols              int
+	MessagesSeen         int
+	NewMessages          int
+	DeliveriesQueued     int
+	AlreadyStoredSkipped int
+	Errors               int
+	Duration             time.Duration
 }
 
 type tsetmcPendingMessage struct {
@@ -167,10 +167,10 @@ func (c *TSETMCCollector) processInstrumentMessages(
 		publication := parseTSETMCMessagePublication(item)
 		pending = append(pending, tsetmcPendingMessage{
 			externalID: externalID,
-			message: item,
-			dateKey: publication.dateKey,
-			rawClock: publication.clock,
-			index: index,
+			message:    item,
+			dateKey:    publication.dateKey,
+			rawClock:   publication.clock,
+			index:      index,
 		})
 	}
 
@@ -288,7 +288,6 @@ func maxInt(a, b int) int {
 	}
 	return b
 }
-
 
 func (b *Bot) runTSETMCCollector(ctx context.Context) {
 	b.logger.Info("independent user-bot TSETMC collector started")

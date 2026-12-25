@@ -285,7 +285,6 @@ type tsetmcMessagesResponse struct {
 	Items []SupervisorMessage `json:"msg"`
 }
 
-
 type UserBotMarketMessage struct {
 	ID          StringValue
 	Alternative StringValue
