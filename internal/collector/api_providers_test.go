@@ -349,23 +349,23 @@ func TestCodalLetterPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
 
 func TestPreparedCodalExternalIDMatchesPythonStoreCodal(t *testing.T) {
 	withTracing := marketdata.CodalPreparedItem{
-		TracingNo: marketdata.StringValue("90001"),
-		ID: marketdata.StringValue("901"),
+		TracingNo:      marketdata.StringValue("90001"),
+		ID:             marketdata.StringValue("901"),
 		MainTableRowID: marketdata.StringValue("778899"),
-		Symbol: "فولاد",
+		Symbol:         "فولاد",
 	}
 	if got := codalExternalID(withTracing); got != "90001" {
 		t.Fatalf("prepared Codal external ID = %q, want raw tracing number", got)
 	}
 
 	withoutTracing := marketdata.CodalPreparedItem{
-		ID: marketdata.StringValue("901"),
-		MainTableRowID: marketdata.StringValue("778899"),
-		Symbol: "فولاد",
-		Title: "عنوان گزارش",
+		ID:                       marketdata.StringValue("901"),
+		MainTableRowID:           marketdata.StringValue("778899"),
+		Symbol:                   "فولاد",
+		Title:                    "عنوان گزارش",
 		PublishDateTimeGregorian: "2026-12-25T09:30:00",
-		PublishDate: "",
-		URL: "/report",
+		PublishDate:              "",
+		URL:                      "/report",
 	}
 	want := fmt.Sprintf("%x", sha1.Sum([]byte("فولاد|عنوان گزارش||/report")))
 	if got := codalExternalID(withoutTracing); got != want {
@@ -378,7 +378,6 @@ func TestPreparedCodalExternalIDMatchesPythonStoreCodal(t *testing.T) {
 		t.Fatalf("prepared Codal body = %q, want company name only", got)
 	}
 }
-
 
 func TestPreparedCodalPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
 	tests := []struct {
@@ -429,4 +428,3 @@ func TestPreparedCodalPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
 		})
 	}
 }
-
