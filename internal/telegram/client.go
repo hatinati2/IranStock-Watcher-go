@@ -67,10 +67,18 @@ type sendMessageRequest struct {
 	Text   string `json:"text"`
 }
 
+type BotInfo struct {
+	ID        int64  `json:"id"`
+	IsBot     bool   `json:"is_bot"`
+	FirstName string `json:"first_name"`
+	Username  string `json:"username"`
+}
+
 type apiResponse struct {
 	OK          bool   `json:"ok"`
 	Description string `json:"description"`
 	ErrorCode   int    `json:"error_code"`
+	Result      BotInfo `json:"result"`
 	Parameters  struct {
 		RetryAfter int `json:"retry_after"`
 	} `json:"parameters"`
@@ -78,6 +86,64 @@ type apiResponse struct {
 
 // SendMessage posts plain text using the official HTTPS Bot API endpoint.
 // The token is never included in returned errors or log-friendly strings.
+// GetMe verifies that the configured token is accepted by Telegram. It does
+// not send a message or verify a destination's posting permissions.
+func (c *Client) GetMe(ctx context.Context, token string) (BotInfo, error) {
+	token = strings.TrimSpace(token)
+	if !botTokenPattern.MatchString(token) {
+		return BotInfo{}, &APIError{Code: http.StatusUnauthorized, Description: "توکن ربات تلگرام نامعتبر است."}
+	}
+	endpoint := c.baseURL + "/bot" + token + "/getMe"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return BotInfo{}, &APIError{Code: http.StatusBadRequest, Description: "ساخت درخواست بررسی تلگرام ناموفق بود."}
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return BotInfo{}, &APIError{Code: 0, Description: "درخواست بررسی تلگرام لغو شد.", temporary: true}
+		}
+		return BotInfo{}, &APIError{Code: 0, Description: "ارتباط شبکه با Telegram Bot API ناموفق بود.", temporary: true}
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTelegramBody+1))
+	if err != nil {
+		return BotInfo{}, &APIError{Code: resp.StatusCode, Description: "خواندن پاسخ Telegram Bot API ناموفق بود.", temporary: true}
+	}
+	if len(body) > maxTelegramBody {
+		return BotInfo{}, &APIError{Code: resp.StatusCode, Description: "پاسخ Telegram Bot API بیش از حد بزرگ است.", temporary: resp.StatusCode >= 500}
+	}
+
+	var result apiResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		temporary := resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests ||
+			resp.StatusCode >= 500 || (resp.StatusCode >= 200 && resp.StatusCode < 300)
+		return BotInfo{}, &APIError{Code: resp.StatusCode, Description: "پاسخ Telegram Bot API قابل خواندن نیست.", temporary: temporary}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || !result.OK {
+		code := result.ErrorCode
+		if code == 0 {
+			code = resp.StatusCode
+		}
+		description := strings.TrimSpace(result.Description)
+		if description == "" {
+			description = "Telegram توکن ربات را نپذیرفت."
+		}
+		return BotInfo{}, &APIError{
+			Code: code, Description: description,
+			RetryAfter: telegramRetryAfter(result.Parameters.RetryAfter, resp.Header.Get("Retry-After")),
+			temporary: code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || code >= 500,
+		}
+	}
+	if !result.Result.IsBot || result.Result.ID <= 0 {
+		return BotInfo{}, &APIError{Code: http.StatusBadGateway, Description: "پاسخ Telegram هویت معتبر ربات را برنگرداند."}
+	}
+	return result.Result, nil
+}
+
 func (c *Client) SendMessage(ctx context.Context, token, destination string, message storage.Message) error {
 	token = strings.TrimSpace(token)
 	if !botTokenPattern.MatchString(token) {

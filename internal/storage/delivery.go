@@ -153,3 +153,72 @@ func (s *Store) DeliveryCounts(ctx context.Context) (pending, sending, failed in
 	}
 	return pending, sending, failed, nil
 }
+
+
+type DeliveryFailure struct {
+	ID          int64
+	Destination string
+	Attempts    int
+	LastError   string
+	Source      string
+	Symbol      string
+	Title       string
+	CreatedAt   string
+}
+
+// FailedDeliveries returns terminal failures with enough message context for
+// an authenticated operator to diagnose the destination and retry safely.
+func (s *Store) FailedDeliveries(ctx context.Context, limit int) ([]DeliveryFailure, error) {
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT d.id, d.destination, d.attempts, COALESCE(d.last_error, ''),
+		       m.source, m.symbol, m.title, m.created_at
+		FROM deliveries d
+		JOIN messages m ON m.id = d.message_id
+		WHERE d.status = 'failed'
+		ORDER BY d.id DESC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read failed deliveries: %w", err)
+	}
+	defer rows.Close()
+
+	failures := make([]DeliveryFailure, 0)
+	for rows.Next() {
+		var item DeliveryFailure
+		if err := rows.Scan(
+			&item.ID, &item.Destination, &item.Attempts, &item.LastError,
+			&item.Source, &item.Symbol, &item.Title, &item.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan failed delivery: %w", err)
+		}
+		failures = append(failures, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate failed deliveries: %w", err)
+	}
+	return failures, nil
+}
+
+// RetryFailedDelivery manually requeues only terminal failures. It resets the
+// retry counter so the normal worker can apply its standard retry policy anew.
+func (s *Store) RetryFailedDelivery(ctx context.Context, deliveryID int64) (bool, error) {
+	if deliveryID < 1 {
+		return false, errors.New("delivery ID must be positive")
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE deliveries
+		SET status = 'pending', attempts = 0, next_attempt = 0,
+		    last_error = '', sent_at = ''
+		WHERE id = ? AND status = 'failed'`, deliveryID)
+	if err != nil {
+		return false, fmt.Errorf("retry failed delivery %d: %w", deliveryID, err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("check failed delivery %d retry: %w", deliveryID, err)
+	}
+	return affected == 1, nil
+}

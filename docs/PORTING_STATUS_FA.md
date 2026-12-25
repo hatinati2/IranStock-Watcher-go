@@ -31,6 +31,8 @@
 - صف delivery با lease، claim اتمیک، بازیابی lease منقضی، ثبت sent، backoff و وضعیت failed.
 - sender رسمی Telegram Bot API با HTTPS خروجی، اعتبارسنجی مقصد، پیام plain text، محدودیت طول ۴۰۹۶ نویسه و فاصله ارسال محافظه‌کارانه.
 - خطاهای موقت Telegram با backoff و Retry-After مدیریت می‌شوند؛ خطاهای دائمی 400/401/403 در failed قرار می‌گیرند.
+- بررسی اتصال از صفحه تنظیمات با متد `getMe` بدون ارسال پیام، همراه با نمایش امن هویت ربات.
+- فهرست خطاهای هر مقصد در صفحه پیام‌ها، شامل destination، تعداد تلاش‌ها و متن خطا؛ retry دستی فقط برای deliveryهای `failed` با reset شمارنده تلاش.
 - تست‌های fixture برای APIها، idempotency، زمان‌بندی، lease recovery، send_history، ارسال موفق شبیه‌سازی‌شده، 403، 429 و retry.
 
 ## محدودیت‌های فعلی

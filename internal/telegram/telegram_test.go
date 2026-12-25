@@ -300,3 +300,49 @@ func TestWorkerMarksForbiddenDestinationAsTerminalFailure(t *testing.T) {
 		t.Fatalf("terminal failed delivery was claimed again: %#v", again)
 	}
 }
+
+
+func TestGetMeVerifiesBotWithoutSendingMessage(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Method != http.MethodGet || r.URL.Path != "/bot"+testBotToken+"/getMe" {
+			t.Fatalf("unexpected getMe request: %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = fmt.Fprint(w, `{"ok":true,"result":{"id":123456789,"is_bot":true,"first_name":"Iran Watcher","username":"iran_watcher_bot"}}`)
+	}))
+	defer server.Close()
+
+	info, err := NewClient(server.Client(), server.URL).GetMe(context.Background(), testBotToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ID != 123456789 || !info.IsBot || info.Username != "iran_watcher_bot" || requests != 1 {
+		t.Fatalf("unexpected bot identity: %#v requests=%d", info, requests)
+	}
+}
+
+func TestGetMeRejectsInvalidTokenAndDoesNotLeakIt(t *testing.T) {
+	secret := "invalid-private-token"
+	_, err := NewClient(nil, "").GetMe(context.Background(), secret)
+	if err == nil || strings.Contains(err.Error(), secret) {
+		t.Fatalf("invalid-token error should be safe, got %v", err)
+	}
+}
+
+func TestGetMeReportsTelegramAuthenticationErrorWithoutToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`)
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.Client(), server.URL).GetMe(context.Background(), testBotToken)
+	apiErr, ok := err.(*APIError)
+	if !ok || apiErr.Code != http.StatusUnauthorized || apiErr.Temporary() {
+		t.Fatalf("expected permanent 401 APIError, got %#v", err)
+	}
+	if strings.Contains(err.Error(), testBotToken) {
+		t.Fatal("bot token leaked through API error")
+	}
+}

@@ -19,13 +19,15 @@ type settingsPageData struct {
 	ProxyPoolConfigured bool
 	Error               string
 	Saved               bool
+	TelegramTestSuccess string
+	TelegramTestError   string
 }
 
 var settingsPage = template.Must(template.New("settings").Parse(`<!doctype html>
 <html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>تنظیمات</title>
 <style>body{font-family:Tahoma,Arial;background:#f3f6fa;color:#17263d;margin:0}header,main{max-width:980px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;flex-wrap:wrap;background:white}nav{display:flex;gap:12px}a{color:#1f4d86}.card{background:white;border:1px solid #e0e6ee;border-radius:12px;padding:20px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}label{display:block;font-size:13px;font-weight:bold;margin:8px 0}input,textarea{width:100%;padding:10px;box-sizing:border-box;border:1px solid #cbd4e1;border-radius:8px;font:inherit}textarea{min-height:80px}.check{display:flex;align-items:center;gap:8px}.check input{width:auto}.msg{padding:10px;margin:10px 0;border-radius:8px}.ok{background:#e8f7ee;color:#17663a}.err{background:#fff0f0;color:#9e2525}button{padding:10px 18px;border:0;border-radius:8px;background:#1f4d86;color:#fff;font:inherit}small{color:#77869a;line-height:1.8}</style>
 <header><div><h2>تنظیمات پنل</h2><small>مدیر: {{.Username}}</small></div><nav><a href="{{.BasePath}}/">داشبورد</a><a href="{{.BasePath}}/watchlist">واچ‌لیست</a><a href="{{.BasePath}}/symbols">جست‌وجوی نماد</a><a href="{{.BasePath}}/codal">کدال</a><a href="{{.BasePath}}/messages">پیام‌ها</a></nav><form method="post" action="{{.BasePath}}/logout"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button>خروج</button></form></header>
-<main>{{if .Saved}}<div class="msg ok">تنظیمات ذخیره شد.</div>{{end}}{{if .Error}}<div class="msg err">{{.Error}}</div>{{end}}
+<main>{{if .Saved}}<div class="msg ok">تنظیمات ذخیره شد.</div>{{end}}{{if .Error}}<div class="msg err">{{.Error}}</div>{{end}}{{if .TelegramTestSuccess}}<div class="msg ok">{{.TelegramTestSuccess}}</div>{{end}}{{if .TelegramTestError}}<div class="msg err">{{.TelegramTestError}}</div>{{end}}
 <form method="post" action="{{.BasePath}}/settings"><input type="hidden" name="csrf" value="{{.CSRFToken}}">
 <section class="card"><h3>پایش بازار و کدال</h3><div class="grid">
 <div><label>تاریخ شروع پایش</label><input name="start_date" maxlength="40" value="{{index .Values "start_date"}}"></div>
@@ -44,7 +46,8 @@ var settingsPage = template.Must(template.New("settings").Parse(`<!doctype html>
 <div><label>Telegram API Hash</label><input type="password" name="telegram_api_hash" autocomplete="new-password" placeholder="{{if .APIHashConfigured}}ذخیره شده؛ برای تغییر مقدار وارد کنید{{else}}اختیاری{{end}}"><div class="check"><input type="checkbox" name="clear_telegram_api_hash" value="1">پاک کردن API Hash</div></div>
 <div><label>پراکسی تلگرام</label><input type="password" name="telegram_proxy" autocomplete="new-password" placeholder="{{if .ProxyConfigured}}ذخیره شده؛ برای تغییر مقدار وارد کنید{{else}}اختیاری{{end}}"><div class="check"><input type="checkbox" name="clear_telegram_proxy" value="1">پاک کردن پراکسی</div></div>
 <div><label>فهرست پراکسی‌ها</label><textarea name="telegram_proxy_pool" placeholder="{{if .ProxyPoolConfigured}}ذخیره شده؛ برای حفظ آن خالی بگذارید{{else}}اختیاری{{end}}"></textarea><div class="check"><input type="checkbox" name="clear_telegram_proxy_pool" value="1">پاک کردن فهرست پراکسی</div></div>
-</div><small>ذخیره پراکسی به‌تنهایی تونل یا سرویس شبکه‌ای ایجاد نمی‌کند.</small></section><button type="submit">ذخیره تنظیمات</button></form></main></html>`))
+</div><small>ذخیره پراکسی به‌تنهایی تونل یا سرویس شبکه‌ای ایجاد نمی‌کند.</small></section><button type="submit">ذخیره تنظیمات</button></form>
+<form method="post" action="{{.BasePath}}/settings/telegram/test" class="card"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><h3>بررسی اتصال ربات</h3><p><small>این بررسی فقط متد getMe را اجرا می‌کند؛ پیام آزمایشی به کانال نمی‌فرستد و مجوز ارسال مقصد را بررسی نمی‌کند.</small></p><button type="submit">بررسی اتصال و اعتبار توکن</button></form></main></html>`))
 
 func (s *Server) settingsGET(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.sessions.load(r)
@@ -57,7 +60,7 @@ func (s *Server) settingsGET(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "خواندن تنظیمات ناموفق بود.", http.StatusInternalServerError)
 		return
 	}
-	s.renderSettings(w, current.Username, current.CSRFToken, values, "", r.URL.Query().Get("saved") == "1", http.StatusOK)
+	s.renderSettings(w, current.Username, current.CSRFToken, values, "", r.URL.Query().Get("saved") == "1", "", "", http.StatusOK)
 }
 
 func (s *Server) settingsPOST(w http.ResponseWriter, r *http.Request) {
@@ -165,13 +168,14 @@ func (s *Server) renderSettingsError(w http.ResponseWriter, r *http.Request, cur
 	for key, value := range formValues {
 		values[key] = value
 	}
-	s.renderSettings(w, current.Username, current.CSRFToken, values, message, false, http.StatusBadRequest)
+	s.renderSettings(w, current.Username, current.CSRFToken, values, message, false, "", "", http.StatusBadRequest)
 }
 
-func (s *Server) renderSettings(w http.ResponseWriter, username, csrf string, values map[string]string, message string, saved bool, status int) {
+func (s *Server) renderSettings(w http.ResponseWriter, username, csrf string, values map[string]string, message string, saved bool, telegramSuccess, telegramError string, status int) {
 	data := settingsPageData{
 		Username: username, BasePath: s.basePath, CSRFToken: csrf,
 		Values: map[string]string{}, Error: message, Saved: saved,
+		TelegramTestSuccess: telegramSuccess, TelegramTestError: telegramError,
 		TokenConfigured:     values["telegram_token"] != "",
 		APIHashConfigured:   values["telegram_api_hash"] != "",
 		ProxyConfigured:     values["telegram_proxy"] != "",
