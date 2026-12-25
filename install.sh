@@ -12,11 +12,37 @@ ENV_FILE="/etc/default/${SERVICE_NAME}"
 SERVICE_USER="iranstock-go"
 SERVICE_GROUP="iranstock-go"
 
-log() { printf '[iranstock-go] %s\n' "$*"; }
-die() { printf '[iranstock-go] ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[iranstock-go] %s\\n' "$*"; }
+die() { printf '[iranstock-go] ERROR: %s\\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run this installer as root."
 [[ -r /etc/os-release ]] || die "This installer supports Ubuntu/Debian servers."
+
+read_tty_default() {
+    local prompt="$1" default="$2" value=""
+    if [[ -r /dev/tty ]]; then
+        read -r -p "${prompt} [${default}]: " value </dev/tty || true
+    fi
+    printf '%s' "${value:-$default}"
+}
+
+normalize_panel_path() {
+    local value="$1" segment
+    [[ "$value" == /* ]] || value="/$value"
+    value="${value%/}"
+    [[ "$value" =~ ^/[A-Za-z0-9._~/-]+$ ]] || return 1
+    [[ "$value" != *"//"* ]] || return 1
+    IFS='/' read -r -a segments <<< "${value#/}"
+    for segment in "${segments[@]}"; do
+        [[ -n "$segment" && "$segment" != "." && "$segment" != ".." ]] || return 1
+    done
+    printf '%s' "$value"
+}
+
+validate_port() {
+    [[ "$1" =~ ^[0-9]{1,5}$ ]] || return 1
+    (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
 
 for command_name in curl git tar; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
@@ -34,7 +60,7 @@ go_is_supported() {
     candidate="$(command -v go 2>/dev/null || true)"
     [[ -n "$candidate" ]] || return 1
     version="$("$candidate" env GOVERSION 2>/dev/null || true)"
-    [[ "$version" =~ ^go([0-9]+)\.([0-9]+) ]] || return 1
+    [[ "$version" =~ ^go([0-9]+)\\.([0-9]+) ]] || return 1
     major="${BASH_REMATCH[1]}"
     minor="${BASH_REMATCH[2]}"
     (( major > 1 || (major == 1 && minor >= 22) ))
@@ -42,7 +68,9 @@ go_is_supported() {
 
 if go_is_supported; then
     GO_BIN="$(command -v go)"
-    log "Using installed Go: $("$GO_BIN" env GOVERSION)"
+    log "Using installed Go: $("
+      "$GO_BIN" env GOVERSION
+    )"
 else
     machine="$(uname -m)"
     case "$machine" in
@@ -51,7 +79,7 @@ else
         *) die "Unsupported CPU architecture: $machine (supported: amd64, arm64)." ;;
     esac
     version="$(curl -fsSL 'https://go.dev/VERSION?m=text' | sed -n '1p')"
-    [[ "$version" =~ ^go[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "Could not determine the current stable Go version."
+    [[ "$version" =~ ^go[0-9]+\\.[0-9]+(\\.[0-9]+)?$ ]] || die "Could not determine the current stable Go version."
     archive="${version}.linux-${arch}.tar.gz"
     log "Downloading official Go toolchain ${version} for linux/${arch}"
     mkdir -p "$TOOLCHAIN_DIR"
@@ -94,19 +122,34 @@ chmod 0755 "$tmp_binary"
 chown root:root "$tmp_binary"
 mv -f "$tmp_binary" "${BIN_DIR}/iranstock-watcher-go"
 
+install -d -m 0755 /etc/default
 if [[ ! -f "$ENV_FILE" ]]; then
-    install -d -m 0755 /etc/default
-    cat > "$ENV_FILE" <<'ENV'
-# HTTP only. Listen on all IPv4 interfaces; port is configurable.
-HTTP_ADDR=0.0.0.0:8080
+    port="$(read_tty_default "HTTP port" "8080")"
+    validate_port "$port" || die "Invalid TCP port: $port"
+    path_input="$(read_tty_default "Panel URL path (without host and port)" "iranstock")"
+    panel_path="$(normalize_panel_path "$path_input")" || die "Invalid panel path. Use letters, numbers, dot, dash, underscore or tilde."
+    cat > "$ENV_FILE" <<ENV
+# HTTP only; the listener binds to all IPv4 interfaces.
+HTTP_ADDR=0.0.0.0:${port}
+PANEL_PATH=${panel_path}
 ENV
     chmod 0644 "$ENV_FILE"
+else
+    if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
+        sed -i 's/^HTTP_ADDR=127\\.0\\.0\\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
+    fi
+    if ! grep -q '^PANEL_PATH=' "$ENV_FILE"; then
+        path_input="$(read_tty_default "Panel URL path (without host and port)" "iranstock")"
+        panel_path="$(normalize_panel_path "$path_input")" || die "Invalid panel path. Use letters, numbers, dot, dash, underscore or tilde."
+        printf '\\nPANEL_PATH=%s\\n' "$panel_path" >> "$ENV_FILE"
+    fi
 fi
 
-# Migrate only the previous installer default; preserve any administrator-selected address or port.
-if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
-    sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
-fi
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
+PANEL_PATH="$(normalize_panel_path "${PANEL_PATH:-/iranstock}")" || die "Invalid PANEL_PATH in ${ENV_FILE}"
+HEALTH_PORT="${HTTP_ADDR##*:}"
 
 cat > "$SERVICE_FILE" <<UNIT
 [Unit]
@@ -155,12 +198,8 @@ chmod 0755 "$APP_DIR" "$BIN_DIR"
 systemctl daemon-reload
 systemctl enable --now "$SERVICE_NAME"
 
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
-HEALTH_PORT="${HTTP_ADDR##*:}"
 for attempt in $(seq 1 20); do
-    if curl -fsS --max-time 2 "http://127.0.0.1:${HEALTH_PORT}/healthz" >/dev/null; then
+    if curl -fsS --max-time 2 "http://127.0.0.1:${HEALTH_PORT}${PANEL_PATH}/healthz" >/dev/null; then
         log "Installation completed and local HTTP health check passed."
         break
     fi
@@ -179,8 +218,9 @@ Installed:
   Binary:  ${BIN_DIR}/iranstock-watcher-go
   Config:  ${ENV_FILE}
   Bind:    ${HTTP_ADDR}
-  Check:   http://127.0.0.1:${HEALTH_PORT}/healthz
+  Panel:   http://SERVER-IP:${HEALTH_PORT}${PANEL_PATH}/
+  Health:  http://127.0.0.1:${HEALTH_PORT}${PANEL_PATH}/healthz
 
 No firewall rules were changed. The HTTP listener binds to all IPv4 interfaces by default.
-The project uses an HTTP listener only; HTTPS listeners, WebSocket and tunnels are not enabled.
+The path-based landing page is a placeholder until the full management panel is ported.
 INFO
