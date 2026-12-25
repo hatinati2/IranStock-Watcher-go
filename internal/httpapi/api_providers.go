@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/hatinati2/IranStock-Watcher-go/internal/apiproviders"
-	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 )
 
 type apiProviderRow struct {
