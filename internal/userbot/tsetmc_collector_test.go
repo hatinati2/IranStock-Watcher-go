@@ -209,7 +209,7 @@ func TestTSETMCCollectorTreatsNullCursorAsMissingButEmptyArrayAsEstablished(t *t
 		t.Fatal(err)
 	}
 	source.messages = []marketdata.UserBotMarketMessage{
-		tsetmcMessage("2", now.Format("20060102"), now.Format("150505"), "پیام جدید", "متن"),
+		tsetmcMessage("2", now.Format("20060102"), now.Format("150405"), "پیام جدید", "متن"),
 	}
 	second := collector.Poll(ctx)
 	if second.NewMessages != 1 || second.DeliveriesQueued != 1 {
