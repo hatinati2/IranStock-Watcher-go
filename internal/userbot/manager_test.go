@@ -83,7 +83,10 @@ func TestManagerStartStopUsesIndependentDatabaseAndAutostartState(t *testing.T) 
 		case strings.HasSuffix(r.URL.Path, "/setMyCommands"), strings.HasSuffix(r.URL.Path, "/setChatMenuButton"):
 			_, _ = fmt.Fprint(w, `{"ok":true,"result":true}`)
 		case strings.HasSuffix(r.URL.Path, "/getUpdates"):
-			<-r.Context().Done()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(250 * time.Millisecond):
+			}
 			_, _ = fmt.Fprint(w, `{"ok":true,"result":[]}`)
 		default:
 			t.Fatalf("unexpected API method %s", r.URL.Path)
