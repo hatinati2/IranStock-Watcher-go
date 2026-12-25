@@ -12,8 +12,8 @@ ENV_FILE="/etc/default/${SERVICE_NAME}"
 SERVICE_USER="iranstock-go"
 SERVICE_GROUP="iranstock-go"
 
-log() { printf '[iranstock-go] %s\\n' "$*"; }
-die() { printf '[iranstock-go] ERROR: %s\\n' "$*" >&2; exit 1; }
+log() { printf '[iranstock-go] %s\n' "$*"; }
+die() { printf '[iranstock-go] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run this installer as root."
 [[ -r /etc/os-release ]] || die "This installer supports Ubuntu/Debian servers."
@@ -68,7 +68,7 @@ go_is_supported() {
 
 if go_is_supported; then
     GO_BIN="$(command -v go)"
-    log "Using installed Go: $("
+    log "Using installed Go: $("$GO_BIN" env GOVERSION)"
       "$GO_BIN" env GOVERSION
     )"
 else
@@ -136,12 +136,12 @@ ENV
     chmod 0644 "$ENV_FILE"
 else
     if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
-        sed -i 's/^HTTP_ADDR=127\\.0\\.0\\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
+        sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
     fi
     if ! grep -q '^PANEL_PATH=' "$ENV_FILE"; then
         path_input="$(read_tty_default "Panel URL path (without host and port)" "iranstock")"
         panel_path="$(normalize_panel_path "$path_input")" || die "Invalid panel path. Use letters, numbers, dot, dash, underscore or tilde."
-        printf '\\nPANEL_PATH=%s\\n' "$panel_path" >> "$ENV_FILE"
+        printf '\nPANEL_PATH=%s\n' "$panel_path" >> "$ENV_FILE"
     fi
 fi
 
