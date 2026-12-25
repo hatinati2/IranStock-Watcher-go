@@ -8,8 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -222,4 +222,3 @@ func truncateRunes(value string, limit int) string {
 	}
 	return string(runes[:limit])
 }
-

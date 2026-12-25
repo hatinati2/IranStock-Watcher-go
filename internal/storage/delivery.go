@@ -153,4 +153,3 @@ func (s *Store) DeliveryCounts(ctx context.Context) (pending, sending, failed in
 	}
 	return pending, sending, failed, nil
 }
-
