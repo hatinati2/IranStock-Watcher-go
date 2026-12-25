@@ -186,7 +186,6 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 		return nil, fmt.Errorf("encode Python-compatible environment: %w", err)
 	}
 	members[PanelEnvMember] = append(envBytes, '\n')
-')
 
 	var uncompressedTotal int64
 	for _, data := range members {
@@ -218,7 +217,6 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 		return nil, fmt.Errorf("encode backup manifest: %w", err)
 	}
 	members[ManifestMember] = append(manifestBytes, '\n')
-')
 
 	var output bytes.Buffer
 	zw := zip.NewWriter(&output)
@@ -408,11 +406,11 @@ func readArchive(raw []byte) (archiveContents, error) {
 }
 
 func systemdQuote(value string) string {
-	return """ + strings.NewReplacer("\", "\\", """, "\"").Replace(value) + """
+	return "\"" + strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(value) + "\""
 }
 
 func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\''") + "'"
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 func truncate(value string, limit int) string {
