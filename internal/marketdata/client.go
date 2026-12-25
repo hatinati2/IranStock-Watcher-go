@@ -139,6 +139,93 @@ func (c *TSETMCClient) SearchInstruments(ctx context.Context, query string) ([]I
 	return items, nil
 }
 
+type SupervisorMessage struct {
+	ID      StringValue `json:"tseMsgIdn"`
+	Date    StringValue `json:"dEven"`
+	Time    StringValue `json:"hEven"`
+	Title   string      `json:"tseTitle"`
+	Body    string      `json:"tseDesc"`
+	Flow    StringValue `json:"flow"`
+	Symbol  string      `json:"lVal18AFC"`
+	Name    string      `json:"lVal30"`
+}
+
+type tsetmcMessagesResponse struct {
+	Items []SupervisorMessage `json:"msg"`
+}
+
+func (c *TSETMCClient) MessagesByFlow(ctx context.Context, flow string, top int) ([]SupervisorMessage, error) {
+	flow = strings.TrimSpace(flow)
+	if flow == "" || len(flow) > 2 {
+		return nil, errors.New("TSETMC flow is invalid")
+	}
+	for _, r := range flow {
+		if r < '0' || r > '9' {
+			return nil, errors.New("TSETMC flow must be numeric")
+		}
+	}
+	if top < 1 || top > 500 {
+		return nil, errors.New("TSETMC message limit must be between 1 and 500")
+	}
+	endpoint := c.baseURL + "/Msg/GetMsgByFlow/" + flow + "/" + strconv.Itoa(top)
+	var payload tsetmcMessagesResponse
+	if err := getJSON(ctx, c.http, endpoint, &payload); err != nil {
+		return nil, fmt.Errorf("TSETMC supervisor messages: %w", err)
+	}
+	for i := range payload.Items {
+		payload.Items[i].Title = strings.TrimSpace(payload.Items[i].Title)
+		payload.Items[i].Body = strings.TrimSpace(payload.Items[i].Body)
+		payload.Items[i].Symbol = strings.TrimSpace(payload.Items[i].Symbol)
+		payload.Items[i].Name = strings.TrimSpace(payload.Items[i].Name)
+	}
+	return payload.Items, nil
+}
+
+type CodalPreparedItem struct {
+	ID                       StringValue `json:"id"`
+	Symbol                   string      `json:"symbol"`
+	Name                     string      `json:"name"`
+	Title                    string      `json:"title"`
+	SentDateTimeGregorian    string      `json:"sentDateTime_Gregorian"`
+	PublishDateTimeGregorian string      `json:"publishDateTime_Gregorian"`
+	PublishDateTimeDEven     StringValue `json:"publishDateTime_DEven"`
+	MainTableRowID           StringValue `json:"mainTableRowID"`
+	HasHTMLReport            StringValue `json:"hasHtmlReport"`
+	HasPDFReport             StringValue `json:"hasPDFReport"`
+	HasExcelReport           StringValue `json:"hasExcelReport"`
+	TracingNo                StringValue `json:"tracingNo"`
+}
+
+type codalPreparedResponse struct {
+	Items []CodalPreparedItem `json:"preparedData"`
+}
+
+func (c *TSETMCClient) CodalByInsCode(ctx context.Context, top int, instrumentCode string) ([]CodalPreparedItem, error) {
+	instrumentCode = strings.TrimSpace(instrumentCode)
+	if len(instrumentCode) < 5 || len(instrumentCode) > 24 {
+		return nil, errors.New("instrument code must contain between 5 and 24 digits")
+	}
+	for _, r := range instrumentCode {
+		if r < '0' || r > '9' {
+			return nil, errors.New("instrument code must be numeric")
+		}
+	}
+	if top < 1 || top > 100 {
+		return nil, errors.New("Codal item limit must be between 1 and 100")
+	}
+	endpoint := c.baseURL + "/Codal/GetPreparedDataByInsCode/" + strconv.Itoa(top) + "/" + instrumentCode
+	var payload codalPreparedResponse
+	if err := getJSON(ctx, c.http, endpoint, &payload); err != nil {
+		return nil, fmt.Errorf("TSETMC Codal filings for %s: %w", instrumentCode, err)
+	}
+	for i := range payload.Items {
+		payload.Items[i].Symbol = strings.TrimSpace(payload.Items[i].Symbol)
+		payload.Items[i].Name = strings.TrimSpace(payload.Items[i].Name)
+		payload.Items[i].Title = strings.TrimSpace(payload.Items[i].Title)
+	}
+	return payload.Items, nil
+}
+
 type CodalLetter struct {
 	TracingNo     StringValue `json:"TracingNo"`
 	Symbol        string      `json:"Symbol"`
