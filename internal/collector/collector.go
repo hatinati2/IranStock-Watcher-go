@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -350,6 +351,107 @@ func (c *Collector) collectTSETMC(ctx context.Context, settings map[string]strin
 	return fetched, inserted, nil
 }
 
+
+const codalProviderBaselineStateKey = "collector.codal.provider_baseline_epoch"
+
+var codalPublicationDateTimePattern = regexp.MustCompile(`\d{4}[/.-]\d{1,2}[/.-]\d{1,2}(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?`)
+
+var codalTehranLocation = func() *time.Location {
+	location, err := time.LoadLocation("Asia/Tehran")
+	if err == nil {
+		return location
+	}
+	return time.FixedZone("Asia/Tehran", 3*60*60+30*60)
+}()
+
+// codalProviderBaseline mirrors manager_codal_provider_baseline_epoch() in
+// Python: reuse the persisted baseline, otherwise seed it from the previous
+// successful Codal cycle, falling back to the current time on first startup.
+func (c *Collector) codalProviderBaseline(ctx context.Context) (float64, error) {
+	var baseline float64
+	found, err := c.store.GetState(ctx, codalProviderBaselineStateKey, &baseline)
+	if err != nil {
+		return 0, err
+	}
+	if found && baseline > 0 {
+		return baseline, nil
+	}
+
+	status, err := c.loadStatus(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !status.Codal.LastSuccessAt.IsZero() {
+		baseline = float64(status.Codal.LastSuccessAt.UnixNano()) / float64(time.Second)
+	}
+	if baseline <= 0 {
+		baseline = float64(c.now().UnixNano()) / float64(time.Second)
+	}
+	if err := c.store.SetState(ctx, codalProviderBaselineStateKey, baseline); err != nil {
+		return 0, fmt.Errorf("persist Codal provider baseline: %w", err)
+	}
+	return baseline, nil
+}
+
+// codalPublishedEpoch matches Python codal_published_epoch(): the calendar
+// date may be Jalali or Gregorian, while the clock is interpreted in Tehran.
+func codalPublishedEpoch(value string) (float64, bool) {
+	raw := jalali.ASCIIDigits(strings.TrimSpace(value))
+	published, valid := jalali.ParsePublishedDate(raw)
+	if !valid {
+		return 0, false
+	}
+
+	hour, minute, second := 0, 0, 0
+	if match := codalPublicationDateTimePattern.FindStringSubmatch(raw); len(match) > 0 && match[1] != "" {
+		var err error
+		hour, err = strconv.Atoi(match[1])
+		if err != nil {
+			return 0, false
+		}
+		minute, err = strconv.Atoi(match[2])
+		if err != nil {
+			return 0, false
+		}
+		if match[3] != "" {
+			second, err = strconv.Atoi(match[3])
+			if err != nil {
+				return 0, false
+			}
+		}
+	}
+	if hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 {
+		return 0, false
+	}
+	year, month, day := published.UTC().Date()
+	local := time.Date(year, month, day, hour, minute, second, 0, codalTehranLocation)
+	return float64(local.UnixNano()) / float64(time.Second), true
+}
+
+type brsAPICodalState struct {
+	SeenIDs      []string `json:"seen_ids"`
+	BackfillPage int      `json:"backfill_page"`
+	BackfillDone bool     `json:"backfill_done"`
+}
+
+type brsAPIPageProcessResult struct {
+	NewlySeen int
+	AllKnown  bool
+	Length    int
+}
+
+func brsAPIQuotaAllowsRequest(account marketdata.BrsAPIAccount, reserve int) bool {
+	for _, usage := range []struct{ used, limit int }{
+		{account.UsageToday, account.UsageTodayLimit},
+		{account.UsageFiveMin, account.UsageFiveLimit},
+	} {
+		if usage.limit > 0 && usage.used >= usage.limit-reserve {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Collector) collectCodal(
 	ctx context.Context,
 	settings map[string]string,
@@ -366,6 +468,10 @@ func (c *Collector) collectCodal(
 	if len(items) == 0 {
 		return 0, 0, nil
 	}
+	baselineEpoch, err := c.codalProviderBaseline(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
 
 	type attempt struct {
 		Provider string
@@ -379,7 +485,7 @@ func (c *Collector) collectCodal(
 		switch providerID {
 		case apiproviders.BrsAPICodal:
 			got, saved, providerErr = c.collectBrsAPICodal(
-				ctx, settings, providerSettings, items, allowDelivery, allowBackfill,
+				ctx, settings, providerSettings, items, baselineEpoch, allowDelivery, allowBackfill,
 			)
 		case apiproviders.CodalSearch:
 			got, saved, providerErr = c.collectCodalSearch(
@@ -387,11 +493,11 @@ func (c *Collector) collectCodal(
 			)
 		case apiproviders.TSETMCPreparedSymbol:
 			got, saved, providerErr = c.collectCodalPreparedSymbol(
-				ctx, settings, items, allowDelivery, allowBackfill,
+				ctx, settings, items, baselineEpoch, allowDelivery, allowBackfill,
 			)
 		case apiproviders.TSETMCPreparedGlobal:
 			got, saved, providerErr = c.collectCodalPreparedGlobal(
-				ctx, settings, items, allowDelivery, allowBackfill,
+				ctx, settings, items, baselineEpoch, allowDelivery, allowBackfill,
 			)
 		default:
 			providerErr = fmt.Errorf("unknown Codal provider %q", providerID)
@@ -424,6 +530,7 @@ func (c *Collector) collectCodalPreparedSymbol(
 	ctx context.Context,
 	settings map[string]string,
 	items []storage.WatchItem,
+	baselineEpoch float64,
 	allowDelivery, allowBackfill bool,
 ) (fetched, inserted int, err error) {
 	startDate, err := c.configuredStartDate(settings)
@@ -448,7 +555,7 @@ func (c *Collector) collectCodalPreparedSymbol(
 		}
 		fetched += len(filings)
 		for _, filing := range filings {
-			message, ok := preparedCodalMessage(filing, watchItem, startDate)
+			message, ok := preparedCodalMessage(filing, watchItem, startDate, baselineEpoch)
 			if !ok {
 				continue
 			}
@@ -478,6 +585,7 @@ func (c *Collector) collectCodalPreparedGlobal(
 	ctx context.Context,
 	settings map[string]string,
 	items []storage.WatchItem,
+	baselineEpoch float64,
 	allowDelivery, allowBackfill bool,
 ) (fetched, inserted int, err error) {
 	startDate, err := c.configuredStartDate(settings)
@@ -499,7 +607,7 @@ func (c *Collector) collectCodalPreparedGlobal(
 		if !exists {
 			continue
 		}
-		message, ok := preparedCodalMessage(filing, instrument, startDate)
+		message, ok := preparedCodalMessage(filing, instrument, startDate, baselineEpoch)
 		if !ok {
 			continue
 		}
@@ -815,40 +923,117 @@ func directCodalExternalID(filing marketdata.CodalLetter, watchItem storage.Watc
 	return hex.EncodeToString(digest[:])
 }
 
+
 func (c *Collector) collectBrsAPICodal(
 	ctx context.Context,
 	settings map[string]string,
 	providerSettings apiproviders.Settings,
 	items []storage.WatchItem,
+	baselineEpoch float64,
 	allowDelivery, allowBackfill bool,
 ) (fetched, inserted int, err error) {
 	if providerSettings.BrsAPIKey == "" {
 		return 0, 0, errors.New("کلید BrsApi در تنظیمات مدیریت APIها ثبت نشده است.")
 	}
+	if len(items) == 0 {
+		return 0, 0, nil
+	}
 	startDate, err := c.configuredStartDate(settings)
 	if err != nil {
 		return 0, 0, err
 	}
-	watchSymbols := make(map[string]storage.WatchItem, len(items))
+	uniqueBySymbol := make(map[string]storage.WatchItem, len(items))
 	for _, item := range items {
-		watchSymbols[marketdata.NormalizePersian(item.Symbol)] = item
+		key := marketdata.NormalizePersian(item.Symbol)
+		if _, exists := uniqueBySymbol[key]; !exists {
+			uniqueBySymbol[key] = item
+		}
 	}
+	if len(uniqueBySymbol) == 0 {
+		return 0, 0, nil
+	}
+
 	jalaliStart := jalali.FromGregorian(startDate).ASCII()
 	jalaliEnd := jalali.FromGregorian(c.now()).ASCII()
 	dateStart := strings.ReplaceAll(jalaliStart, "/", "-")
 	dateEnd := strings.ReplaceAll(jalaliEnd, "/", "-")
+
+	budget := providerSettings.PagesPerCycle
+	if budget < 2 {
+		budget = 2
+	}
+	if budget > 100 {
+		budget = 100
+	}
+	headPageBudget := (budget + 1) / 2
+	backfillPageBudget := budget - headPageBudget
+
+	const stateKey = "collector.codal.brsapi.state"
+	var state brsAPICodalState
+	foundState, err := c.store.GetState(ctx, stateKey, &state)
+	if err != nil {
+		return 0, 0, fmt.Errorf("read BrsApi Codal cursor: %w", err)
+	}
+	if !foundState {
+		// Migrate the simple cursor written by earlier Go versions.
+		var legacyPage int
+		if found, legacyErr := c.store.GetState(ctx, "collector.codal.brsapi.next_page", &legacyPage); legacyErr != nil {
+			return 0, 0, legacyErr
+		} else if found && legacyPage >= 2 {
+			state.BackfillPage = legacyPage
+		}
+	}
+	seen := make(map[string]struct{}, len(state.SeenIDs)+marketdata.CodalPageSize)
+	seenIDs := make([]string, 0, len(state.SeenIDs)+marketdata.CodalPageSize)
+	for _, id := range state.SeenIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; !exists {
+			seen[id] = struct{}{}
+			seenIDs = append(seenIDs, id)
+		}
+	}
+	managerKnownIDs, err := c.store.MessageExternalIDs(ctx, "codal")
+	if err != nil {
+		return 0, 0, err
+	}
+
 	first, err := c.brsapi.FetchCodalPage(ctx, providerSettings.BrsAPIKey, 1, dateStart, dateEnd)
 	if err != nil {
 		return 0, 0, err
 	}
+	pagesRead := 1
+	totalPages := first.CountPages
+	if totalPages < 0 {
+		totalPages = 0
+	}
 	destinations := codalDestinations(settings, allowDelivery)
-	process := func(page marketdata.BrsAPIPage) error {
-		fetched += len(page.Data)
-		for _, report := range page.Data {
-			if strings.TrimSpace(string(report.TracingNo)) == "" {
+	processPage := func(payload marketdata.BrsAPIPage) (brsAPIPageProcessResult, error) {
+		result := brsAPIPageProcessResult{Length: len(payload.Data)}
+		pageKnown := make([]bool, 0, len(payload.Data))
+		for _, report := range payload.Data {
+			externalID := strings.TrimSpace(string(report.TracingNo))
+			if externalID == "" {
 				continue
 			}
-			instrument, ok := watchSymbols[marketdata.NormalizePersian(report.Symbol)]
+			_, alreadySeen := seen[externalID]
+			_, alreadyStored := managerKnownIDs[externalID]
+			exists := alreadySeen || alreadyStored
+			pageKnown = append(pageKnown, exists)
+			if exists {
+				if !alreadySeen {
+					seen[externalID] = struct{}{}
+					seenIDs = append(seenIDs, externalID)
+				}
+				continue
+			}
+			seen[externalID] = struct{}{}
+			seenIDs = append(seenIDs, externalID)
+			result.NewlySeen++
+
+			instrument, ok := uniqueBySymbol[marketdata.NormalizePersian(report.Symbol)]
 			if !ok {
 				continue
 			}
@@ -857,10 +1042,10 @@ func (c *Collector) collectBrsAPICodal(
 				publishedAt += " " + strings.TrimSpace(report.PublishTime)
 			}
 			published, validDate := jalali.ParsePublishedDate(publishedAt)
-			if !validDate || published.Before(startDate) {
+			publishedEpoch, validEpoch := codalPublishedEpoch(publishedAt)
+			if !validDate || !validEpoch || published.Before(startDate) || publishedEpoch <= baselineEpoch {
 				continue
 			}
-			externalID := strings.TrimSpace(string(report.TracingNo))
 			title := firstNonEmpty(strings.TrimSpace(report.Title), "اطلاعیه جدید کدال")
 			message := storage.Message{
 				Source: "codal", ExternalID: externalID, Symbol: instrument.Symbol,
@@ -871,78 +1056,146 @@ func (c *Collector) collectBrsAPICodal(
 				ctx, message, destinations, allowDelivery, allowBackfill,
 			)
 			if enqueueErr != nil {
-				return fmt.Errorf("persist BrsApi Codal filing %s: %w", externalID, enqueueErr)
+				return result, fmt.Errorf("persist BrsApi Codal filing %s: %w", externalID, enqueueErr)
 			}
+			managerKnownIDs[externalID] = struct{}{}
 			if wasInserted {
 				inserted++
 			}
 		}
-		return nil
+		result.AllKnown = len(pageKnown) > 0
+		for _, known := range pageKnown {
+			if !known {
+				result.AllKnown = false
+				break
+			}
+		}
+		if len(seenIDs) > 10000 {
+			seenIDs = append([]string(nil), seenIDs[len(seenIDs)-10000:]...)
+			seen = make(map[string]struct{}, len(seenIDs))
+			for _, id := range seenIDs {
+				seen[id] = struct{}{}
+			}
+		}
+		state.SeenIDs = append([]string(nil), seenIDs...)
+		if err := c.store.SetState(ctx, stateKey, state); err != nil {
+			return result, fmt.Errorf("persist BrsApi seen IDs: %w", err)
+		}
+		return result, nil
 	}
-	if err := process(first); err != nil {
-		return fetched, inserted, err
-	}
-	totalPages := first.CountPages
-	if totalPages < 1 {
-		totalPages = 1
-	}
-	budget := providerSettings.PagesPerCycle
-	if budget < 2 {
-		budget = 2
-	}
-	if budget > 100 {
-		budget = 100
-	}
-	nextPage, err := c.nextBrsAPIBackfillPage(ctx)
+
+	firstResult, err := processPage(first)
 	if err != nil {
 		return fetched, inserted, err
 	}
-	page := nextPage
-	for requests := 1; requests < budget && page <= totalPages; requests++ {
-		if ctx.Err() != nil {
-			return fetched, inserted, ctx.Err()
+	fetched += len(first.Data)
+	headNewIDs := firstResult.NewlySeen
+	latestPayload := first
+	headNextPage := 0
+	if first.Status != "no_data" && len(first.Data) == marketdata.CodalPageSize && totalPages > 1 {
+		headNextPage = 2
+		lastHeadPage := totalPages
+		if lastHeadPage > headPageBudget {
+			lastHeadPage = headPageBudget
 		}
-		payload, fetchErr := c.brsapi.FetchCodalPage(ctx, providerSettings.BrsAPIKey, page, dateStart, dateEnd)
-		if fetchErr != nil {
-			return fetched, inserted, fetchErr
+		for page := 2; page <= lastHeadPage; page++ {
+			if !brsAPIQuotaAllowsRequest(latestPayload.Account, 20) {
+				headNextPage = page
+				break
+			}
+			if err := ctx.Err(); err != nil {
+				return fetched, inserted, err
+			}
+			payload, fetchErr := c.brsapi.FetchCodalPage(ctx, providerSettings.BrsAPIKey, page, dateStart, dateEnd)
+			if fetchErr != nil {
+				return fetched, inserted, fetchErr
+			}
+			latestPayload = payload
+			pagesRead++
+			fetched += len(payload.Data)
+			pageResult, processErr := processPage(payload)
+			if processErr != nil {
+				return fetched, inserted, processErr
+			}
+			headNewIDs += pageResult.NewlySeen
+			if pageResult.Length < marketdata.CodalPageSize || pageResult.AllKnown {
+				headNextPage = 0
+				break
+			}
+			headNextPage = page + 1
 		}
-		if err := process(payload); err != nil {
-			return fetched, inserted, err
+		if headNextPage > totalPages {
+			headNextPage = 0
 		}
-		if len(payload.Data) < 20 {
-			page = totalPages + 1
-			break
-		}
-		page++
 	}
-	if page > totalPages {
-		page = 2
+
+	nextPending := 0
+	if !state.BackfillDone && state.BackfillPage >= 1 {
+		offset := (state.BackfillPage-1)*marketdata.CodalPageSize + headNewIDs
+		nextPending = offset/marketdata.CodalPageSize + 1
 	}
-	if page < 2 {
-		page = 2
+	if !state.BackfillDone && nextPending == 0 {
+		nextPending = headNextPage
 	}
-	if err := c.store.SetState(ctx, "collector.codal.brsapi.next_page", page); err != nil {
-		return fetched, inserted, fmt.Errorf("persist BrsApi pagination cursor: %w", err)
+
+	if !state.BackfillDone && nextPending > 0 && nextPending <= totalPages && backfillPageBudget > 0 {
+		page := nextPending
+		backfillPages := 0
+		for page <= totalPages && backfillPages < backfillPageBudget && pagesRead < budget {
+			if !brsAPIQuotaAllowsRequest(latestPayload.Account, 50) {
+				break
+			}
+			if err := ctx.Err(); err != nil {
+				return fetched, inserted, err
+			}
+			payload, fetchErr := c.brsapi.FetchCodalPage(ctx, providerSettings.BrsAPIKey, page, dateStart, dateEnd)
+			if fetchErr != nil {
+				return fetched, inserted, fetchErr
+			}
+			latestPayload = payload
+			pagesRead++
+			backfillPages++
+			fetched += len(payload.Data)
+			pageResult, processErr := processPage(payload)
+			if processErr != nil {
+				return fetched, inserted, processErr
+			}
+			if pageResult.AllKnown || pageResult.Length < marketdata.CodalPageSize {
+				nextPending = 0
+				break
+			}
+			page++
+			nextPending = page
+		}
+		if page > totalPages {
+			nextPending = 0
+		}
+	}
+
+	if !state.BackfillDone {
+		state.BackfillPage = nextPending
+		state.BackfillDone = nextPending == 0
+	}
+	state.SeenIDs = append([]string(nil), seenIDs...)
+	if err := c.store.SetState(ctx, stateKey, state); err != nil {
+		return fetched, inserted, fmt.Errorf("persist BrsApi backfill cursor: %w", err)
+	}
+	// Keep the legacy cursor readable for deployments upgrading from older Go builds.
+	legacyNext := state.BackfillPage
+	if legacyNext == 0 {
+		legacyNext = 2
+	}
+	if err := c.store.SetState(ctx, "collector.codal.brsapi.next_page", legacyNext); err != nil {
+		return fetched, inserted, fmt.Errorf("persist legacy BrsApi cursor: %w", err)
 	}
 	return fetched, inserted, nil
-}
-
-func (c *Collector) nextBrsAPIBackfillPage(ctx context.Context) (int, error) {
-	var next int
-	found, err := c.store.GetState(ctx, "collector.codal.brsapi.next_page", &next)
-	if err != nil {
-		return 0, err
-	}
-	if !found || next < 2 {
-		return 2, nil
-	}
-	return next, nil
 }
 
 func preparedCodalMessage(
 	filing marketdata.CodalPreparedItem,
 	watchItem storage.WatchItem,
 	startDate time.Time,
+	baselineEpoch float64,
 ) (storage.Message, bool) {
 	symbol := strings.TrimSpace(filing.Symbol)
 	if symbol == "" || marketdata.NormalizePersian(symbol) != marketdata.NormalizePersian(watchItem.Symbol) {
@@ -951,7 +1204,8 @@ func preparedCodalMessage(
 	title := firstNonEmpty(strings.TrimSpace(filing.Title), "اطلاعیه جدید کدال")
 	publishedAt := preparedCodalPublishedAt(filing)
 	published, validDate := jalali.ParsePublishedDate(publishedAt)
-	if !validDate || published.Before(startDate) {
+	publishedEpoch, validEpoch := codalPublishedEpoch(publishedAt)
+	if !validDate || !validEpoch || published.Before(startDate) || publishedEpoch <= baselineEpoch {
 		return storage.Message{}, false
 	}
 	return storage.Message{

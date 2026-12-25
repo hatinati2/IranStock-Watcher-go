@@ -483,6 +483,36 @@ func (s *Store) Messages(ctx context.Context, limit int) ([]Message, error) {
 	return messages, nil
 }
 
+
+func (s *Store) MessageExternalIDs(ctx context.Context, source string) (map[string]struct{}, error) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return nil, errors.New("message source is required")
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT external_id FROM messages WHERE source = ?`, source,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("read message external IDs for %s: %w", source, err)
+	}
+	defer rows.Close()
+
+	ids := make(map[string]struct{})
+	for rows.Next() {
+		var externalID string
+		if err := rows.Scan(&externalID); err != nil {
+			return nil, fmt.Errorf("scan message external ID for %s: %w", source, err)
+		}
+		if externalID = strings.TrimSpace(externalID); externalID != "" {
+			ids[externalID] = struct{}{}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate message external IDs for %s: %w", source, err)
+	}
+	return ids, nil
+}
+
 func (s *Store) PendingDeliveryCount(ctx context.Context) (int, error) {
 	var count int
 	if err := s.db.QueryRowContext(ctx,

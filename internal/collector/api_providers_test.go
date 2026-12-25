@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
@@ -64,6 +65,9 @@ func TestCodalProviderFallsBackFromPerSymbolToGlobalPreparedFeed(t *testing.T) {
 
 	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"),
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := store.SetState(ctx, codalProviderBaselineStateKey, float64(1)); err != nil {
+		t.Fatal(err)
+	}
 	result, err := worker.RunOnce(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -144,6 +148,9 @@ func TestBrsAPICodalProviderImportsWatchlistReportsAndStoresNoSecretInState(t *t
 	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"),
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	worker.brsapi = marketdata.NewBrsAPIClient(upstream.Client(), upstream.URL+"/Codal/v2/Announcement.php")
+	if err := store.SetState(ctx, codalProviderBaselineStateKey, float64(1)); err != nil {
+		t.Fatal(err)
+	}
 	result, err := worker.RunOnce(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -426,5 +433,171 @@ func TestPreparedCodalPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
 				t.Fatalf("preparedCodalPublishedAt() = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestCodalProviderBaselineSeedsOnceFromLastSuccessOrCurrentTime(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "codal-baseline.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	fixedNow := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC)
+	worker := New(store, nil, nil)
+	worker.now = func() time.Time { return fixedNow }
+	baseline, err := worker.codalProviderBaseline(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseline != float64(fixedNow.Unix()) {
+		t.Fatalf("first Codal baseline = %v, want now %v", baseline, fixedNow.Unix())
+	}
+
+	worker.now = func() time.Time { return fixedNow.Add(24 * time.Hour) }
+	again, err := worker.codalProviderBaseline(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != baseline {
+		t.Fatalf("Codal baseline changed from %v to %v", baseline, again)
+	}
+
+	if err := store.SetState(ctx, codalProviderBaselineStateKey, float64(0)); err != nil {
+		t.Fatal(err)
+	}
+	previousSuccess := fixedNow.Add(-2 * time.Hour)
+	if err := store.SetState(ctx, StatusStateKey, Status{Codal: ProviderStatus{LastSuccessAt: previousSuccess}}); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err = worker.codalProviderBaseline(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseline != float64(previousSuccess.Unix()) {
+		t.Fatalf("legacy Codal last-success baseline = %v, want %v", baseline, previousSuccess.Unix())
+	}
+}
+
+func TestCodalPublishedEpochUsesTehranClockAndJalaliDate(t *testing.T) {
+	location, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		t.Skipf("Asia/Tehran timezone data unavailable: %v", err)
+	}
+	want := time.Date(2026, 12, 25, 9, 30, 45, 0, location).Unix()
+	for _, input := range []string{
+		"2026-12-25T09:30:45",
+		"۱۴۰۵/۱۰/۰۴ ۰۹:۳۰:۴۵",
+	} {
+		got, ok := codalPublishedEpoch(input)
+		if !ok || got != float64(want) {
+			t.Errorf("codalPublishedEpoch(%q) = %v, %v; want %v", input, got, ok, want)
+		}
+	}
+	for _, invalid := range []string{"2026-12-25 25:00:00", "2026-12-25 09:61:00", "not-a-date"} {
+		if _, ok := codalPublishedEpoch(invalid); ok {
+			t.Errorf("codalPublishedEpoch(%q) unexpectedly succeeded", invalid)
+		}
+	}
+}
+
+func TestBrsAPICodalUsesPythonSplitPageBudgetAndPersistentSeenCursor(t *testing.T) {
+	var requested []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/Msg/GetMsgByFlow/0/200" {
+			_, _ = io.WriteString(w, `{"msg":[]}`)
+			return
+		}
+		if r.URL.Path != "/Codal/v2/Announcement.php" {
+			http.NotFound(w, r)
+			return
+		}
+		page, parseErr := strconv.Atoi(r.URL.Query().Get("page"))
+		if parseErr != nil || page < 1 || page > 10 {
+			http.Error(w, "bad page", http.StatusBadRequest)
+			return
+		}
+		requested = append(requested, strconv.Itoa(page))
+		data := make([]map[string]any, 0, marketdata.CodalPageSize)
+		for i := 0; i < marketdata.CodalPageSize; i++ {
+			id := (page-1)*marketdata.CodalPageSize + i + 1
+			data = append(data, map[string]any{
+				"tracing_no": id, "l18": "فولاد", "l30": "شرکت آزمایشی",
+				"title": "اطلاعیه " + strconv.Itoa(id), "date_publish": "1405-09-25",
+				"time_publish": "12:30:00", "link": "/report",
+			})
+		}
+		payload := map[string]any{
+			"successful": true, "status": "success", "count_page": 10, "page": page, "data": data,
+		}
+		if err := json.NewEncoder(w).Encode(payload); err != nil {
+			t.Errorf("encode BrsApi fixture page: %v", err)
+		}
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "brsapi-cursor.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.AddWatchItem(ctx, storage.WatchItem{
+		InstrumentCode: "12345678901234567", Symbol: "فولاد",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date": "1405/09/01", "send_history": "1",
+		"codal_provider_enabled": "brsapi_codal",
+		"brsapi_api_key": brsAPITestKey, "brsapi_pages_per_cycle": "4",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetState(ctx, codalProviderBaselineStateKey, float64(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"),
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	worker.brsapi = marketdata.NewBrsAPIClient(upstream.Client(), upstream.URL+"/Codal/v2/Announcement.php")
+	first, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.CodalFetched != 80 || first.CodalInserted != 80 {
+		t.Fatalf("first BrsApi cycle = %#v, want 80 reports from pages 1-4", first)
+	}
+	if got := strings.Join(requested, ","); got != "1,2,3,4" {
+		t.Fatalf("first BrsApi page order = %s, want 1,2,3,4", got)
+	}
+	var state brsAPICodalState
+	found, err := store.GetState(ctx, "collector.codal.brsapi.state", &state)
+	if err != nil || !found || state.BackfillPage != 5 || state.BackfillDone || len(state.SeenIDs) != 80 {
+		t.Fatalf("first BrsApi cursor state = %#v found=%v err=%v", state, found, err)
+	}
+
+	requested = nil
+	second, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(requested, ","); got != "1,5,6" {
+		t.Fatalf("second BrsApi page order = %s, want head page then backfill pages 5,6", got)
+	}
+	if second.CodalInserted != 40 {
+		t.Fatalf("second BrsApi inserted %d reports, want 40", second.CodalInserted)
+	}
+	found, err = store.GetState(ctx, "collector.codal.brsapi.state", &state)
+	if err != nil || !found || state.BackfillPage != 7 || state.BackfillDone || len(state.SeenIDs) != 120 {
+		t.Fatalf("second BrsApi cursor state = %#v found=%v err=%v", state, found, err)
+	}
+	messages, err := store.Messages(ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 120 {
+		t.Fatalf("stored %d BrsApi messages, want 120", len(messages))
 	}
 }

@@ -59,6 +59,9 @@ func TestRunOnceCollectsAndDeduplicatesMarketAndCodalMessages(t *testing.T) {
 
 	client := marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api")
 	worker := New(store, client, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := store.SetState(ctx, codalProviderBaselineStateKey, float64(1)); err != nil {
+		t.Fatal(err)
+	}
 
 	first, err := worker.RunOnce(ctx)
 	if err != nil {
