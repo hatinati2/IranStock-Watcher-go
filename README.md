@@ -1,3 +1,52 @@
+# راهنمای سریع نصب و مدیریت سرور
+
+**نصب تک‌خطی روی Ubuntu/Debian:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/IranStock-Watcher-go/main/install.sh | sudo bash
+```
+
+**وضعیت و لاگ‌ها:**
+
+```bash
+sudo systemctl status iranstock-watcher-go --no-pager --full
+sudo journalctl -u iranstock-watcher-go -n 100 --no-pager
+sudo journalctl -u iranstock-watcher-go -f
+sudo journalctl -u iranstock-watcher-go -p err -n 100 --no-pager
+```
+
+**شروع، توقف و راه‌اندازی مجدد:**
+
+```bash
+sudo systemctl start iranstock-watcher-go
+sudo systemctl stop iranstock-watcher-go
+sudo systemctl restart iranstock-watcher-go
+```
+
+**آپدیت امن:**
+
+```bash
+sudo bash /opt/iranstock-watcher-go/app/update.sh
+```
+
+**تست محلی HTTP:**
+
+```bash
+curl -i http://127.0.0.1:8080/healthz
+```
+
+**حذف سرویس (بدون حذف سورس و تنظیمات):**
+
+```bash
+sudo bash /opt/iranstock-watcher-go/app/uninstall.sh
+```
+
+راهنمای کامل: [docs/OPERATIONS_FA.md](docs/OPERATIONS_FA.md)
+
+> این نسخه فقط اسکلت اولیه HTTP و مسیرهای سلامت است؛ قابلیت‌های اصلی بازار و پنل هنوز منتقل نشده‌اند. سرویس به‌صورت پیش‌فرض فقط روی localhost گوش می‌دهد و نصب‌کننده هیچ قانون فایروالی را تغییر نمی‌دهد.
+
+---
+
 # IranStock Watcher — Go
 
 بازنویسی مستقل پروژه دیده‌بان بورس ایران با زبان Go.
