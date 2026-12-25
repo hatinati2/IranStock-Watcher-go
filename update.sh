@@ -8,8 +8,8 @@ SERVICE_NAME="iranstock-watcher-go"
 ENV_FILE="/etc/default/${SERVICE_NAME}"
 BINARY="${BIN_DIR}/iranstock-watcher-go"
 
-log() { printf '[iranstock-go-update] %s\n' "$*"; }
-die() { printf '[iranstock-go-update] ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[iranstock-go-update] %s\\n' "$*"; }
+die() { printf '[iranstock-go-update] ERROR: %s\\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run as root: sudo bash ${APP_DIR}/update.sh"
 [[ -d "${APP_DIR}/.git" ]] || die "Source repository not found: ${APP_DIR}"
@@ -22,7 +22,7 @@ if [[ -x "${TOOLCHAIN_DIR}/bin/go" ]]; then
     export PATH="${GOROOT}/bin:${PATH}"
 elif command -v go >/dev/null 2>&1; then
     version="$(go env GOVERSION 2>/dev/null || true)"
-    [[ "$version" =~ ^go([0-9]+)\.([0-9]+) ]] || die "Could not determine Go version."
+    [[ "$version" =~ ^go([0-9]+)\\.([0-9]+) ]] || die "Could not determine Go version."
     major="${BASH_REMATCH[1]}"
     minor="${BASH_REMATCH[2]}"
     (( major > 1 || (major == 1 && minor >= 22) )) || die "Go 1.22+ is required. Re-run install.sh."
@@ -59,13 +59,18 @@ chmod 0755 "$new_binary"
 cp -f "$BINARY" "$old_binary"
 mv -f "$new_binary" "$BINARY"
 
-# Migrate only the former project default; preserve any administrator-selected address or port.
+# Migrate defaults from older releases without overwriting custom settings.
 if grep -qx 'HTTP_ADDR=127.0.0.1:8080' "$ENV_FILE"; then
-    sed -i 's/^HTTP_ADDR=127\.0\.0\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
+    sed -i 's/^HTTP_ADDR=127\\.0\\.0\\.1:8080$/HTTP_ADDR=0.0.0.0:8080/' "$ENV_FILE"
+fi
+if ! grep -q '^PANEL_PATH=' "$ENV_FILE"; then
+    printf '\\nPANEL_PATH=/iranstock\\n' >> "$ENV_FILE"
 fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 HTTP_ADDR="${HTTP_ADDR:-0.0.0.0:8080}"
+PANEL_PATH="${PANEL_PATH:-/iranstock}"
+PANEL_PATH="${PANEL_PATH%/}"
 HEALTH_PORT="${HTTP_ADDR##*:}"
 
 if [[ "$was_active" -eq 1 ]]; then
@@ -79,7 +84,7 @@ if [[ "$was_active" -eq 1 ]]; then
 
     healthy=0
     for attempt in $(seq 1 15); do
-        if systemctl is-active --quiet "$SERVICE_NAME" && curl -fsS --max-time 2 "http://127.0.0.1:${HEALTH_PORT}/healthz" >/dev/null; then
+        if systemctl is-active --quiet "$SERVICE_NAME" && curl -fsS --max-time 2 "http://127.0.0.1:${HEALTH_PORT}${PANEL_PATH}/healthz" >/dev/null; then
             healthy=1
             break
         fi
