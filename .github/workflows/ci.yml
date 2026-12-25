@@ -22,11 +22,6 @@ jobs:
           go-version: stable
           cache: true
 
-      - name: Resolve Go dependencies
-        run: |
-          go mod tidy
-          cat go.sum
-
       - name: Check shell syntax
         run: bash -n install.sh update.sh uninstall.sh
 
