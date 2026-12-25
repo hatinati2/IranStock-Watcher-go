@@ -8,8 +8,8 @@ SERVICE_NAME="iranstock-watcher-go"
 ENV_FILE="/etc/default/${SERVICE_NAME}"
 BINARY="${BIN_DIR}/iranstock-watcher-go"
 
-log() { printf '[iranstock-go-update] %s\\n' "$*"; }
-die() { printf '[iranstock-go-update] ERROR: %s\\n' "$*" >&2; exit 1; }
+log() { printf '[iranstock-go-update] %s\n' "$*"; }
+die() { printf '[iranstock-go-update] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run as root: sudo bash ${APP_DIR}/update.sh"
 [[ -d "${APP_DIR}/.git" ]] || die "Source repository not found: ${APP_DIR}"
