@@ -657,13 +657,19 @@ func (c *Collector) collectCodalSearch(
 		suppressBackfillDelivery bool
 	}
 	jobs := make([]backfillJob, 0, len(items))
+	seenSymbols := make(map[string]struct{}, len(items))
 
-	// Match Python: check the latest page for every watchlist symbol first.
+	// Match Python: check the latest page for every unique watchlist symbol first.
 	// Older pages are processed only after every symbol's latest page is read.
 	for _, watchItem := range items {
 		if err := ctx.Err(); err != nil {
 			return fetched, inserted, err
 		}
+		normalizedSymbol := marketdata.NormalizePersian(watchItem.Symbol)
+		if _, duplicate := seenSymbols[normalizedSymbol]; duplicate {
+			continue
+		}
+		seenSymbols[normalizedSymbol] = struct{}{}
 		stateKey := "collector.codal.search." + watchItem.InstrumentCode
 		var state codalSearchState
 		foundState, stateErr := c.store.GetState(ctx, stateKey, &state)

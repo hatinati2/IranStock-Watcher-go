@@ -601,3 +601,309 @@ func TestBrsAPICodalUsesPythonSplitPageBudgetAndPersistentSeenCursor(t *testing.
 		t.Fatalf("stored %d BrsApi messages, want 120", len(messages))
 	}
 }
+
+func TestCodalSearchPersistsSuccessfulArchivePageAndResumesFailedPage(t *testing.T) {
+	requestedPages := make([]int, 0, 10)
+	failPageThree := true
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/Msg/GetMsgByFlow/0/200":
+			_, _ = io.WriteString(w, "{\"msg\":[]}")
+		case "/search":
+			page, err := strconv.Atoi(r.URL.Query().Get("PageNumber"))
+			if err != nil {
+				http.Error(w, "invalid page", http.StatusBadRequest)
+				return
+			}
+			requestedPages = append(requestedPages, page)
+			if page == 3 && failPageThree {
+				failPageThree = false
+				http.Error(w, "temporary Codal failure", http.StatusServiceUnavailable)
+				return
+			}
+			letters := make([]map[string]any, 0, 20)
+			for index := 0; index < 20; index++ {
+				id := (page-1)*20 + index + 1
+				letters = append(letters, map[string]any{
+					"TracingNo":       fmt.Sprintf("F-%03d", id),
+					"Symbol":          "فولاد",
+					"Title":           fmt.Sprintf("گزارش فولاد %d", id),
+					"CompanyName":     "شرکت آزمایشی",
+					"PublishDateTime": "2026-12-25T10:00:00",
+					"Url":             "https://www.codal.ir/report",
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Total": 60, "Page": page, "Letters": letters,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "codal-search-resume.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const instrumentCode = "12345678901234567"
+	if _, err := store.AddWatchItem(ctx, storage.WatchItem{
+		InstrumentCode: instrumentCode, Symbol: "فولاد", Name: "فولاد مبارکه",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date":             "1405/09/01",
+		"send_history":           "1",
+		"codal_provider_order":   "brsapi_codal,codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global",
+		"codal_provider_enabled": "codal_search",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"),
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	worker.codal = marketdata.NewCodalClient(upstream.Client(), upstream.URL+"/search")
+	worker.codal.SetMinRequestGap(0)
+
+	_, firstErr := worker.RunOnce(ctx)
+	if firstErr == nil {
+		t.Fatal("first cycle should report the simulated archive-page failure")
+	}
+	if fmt.Sprint(requestedPages) != "[1 2 3]" {
+		t.Fatalf("first cycle page order = %v, want [1 2 3]", requestedPages)
+	}
+
+	var cursor codalSearchState
+	found, err := store.GetState(ctx, "collector.codal.search."+instrumentCode, &cursor)
+	if err != nil || !found {
+		t.Fatalf("Codal cursor missing after partial cycle: found=%v err=%v", found, err)
+	}
+	if cursor.BackfillPage != 3 || len(cursor.SeenIDs) != 40 {
+		t.Fatalf("cursor after page 3 failure = %#v, want page 3 with 40 seen IDs", cursor)
+	}
+	firstMessages, err := store.Messages(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(firstMessages) != 40 {
+		t.Fatalf("stored %d messages before failure, want 40", len(firstMessages))
+	}
+
+	requestedPages = requestedPages[:0]
+	second, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.CodalFetched != 40 || second.CodalInserted != 20 {
+		t.Fatalf("recovery cycle result = %#v, want 40 fetched and 20 inserted", second)
+	}
+	if fmt.Sprint(requestedPages) != "[1 3]" {
+		t.Fatalf("recovery page order = %v, want [1 3] (page 2 must not be repeated)", requestedPages)
+	}
+
+	requestedPages = requestedPages[:0]
+	third, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.CodalFetched != 20 || third.CodalInserted != 0 {
+		t.Fatalf("steady-state cycle result = %#v, want page 1 only and no duplicate inserts", third)
+	}
+	if fmt.Sprint(requestedPages) != "[1]" {
+		t.Fatalf("steady-state page order = %v, want [1]", requestedPages)
+	}
+
+	allMessages, err := store.Messages(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allMessages) != 60 {
+		t.Fatalf("stored %d messages after recovery, want 60", len(allMessages))
+	}
+	externalIDs := make(map[string]struct{}, len(allMessages))
+	for _, message := range allMessages {
+		externalIDs[message.ExternalID] = struct{}{}
+	}
+	if len(externalIDs) != 60 {
+		t.Fatalf("found %d unique external IDs in %d messages", len(externalIDs), len(allMessages))
+	}
+}
+
+func TestCodalSearchPageOneFailureKeepsEarlierSymbolState(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "codal-search-page-one-failure.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	items := []storage.WatchItem{
+		{InstrumentCode: "12345678901234567", Symbol: "فولاد", Name: "فولاد مبارکه"},
+		{InstrumentCode: "12345678901234568", Symbol: "وبملت", Name: "بانک ملت"},
+	}
+	for _, item := range items {
+		if _, err := store.AddWatchItem(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	watchlist, err := store.Watchlist(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(watchlist) != 2 {
+		t.Fatalf("watchlist contains %d items, want 2", len(watchlist))
+	}
+	failedSymbol := watchlist[1].Symbol
+	requestedPages := make([]string, 0, 8)
+	failPageOne := true
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/Msg/GetMsgByFlow/0/200":
+			_, _ = io.WriteString(w, "{\"msg\":[]}")
+		case "/search":
+			symbol := r.URL.Query().Get("Symbol")
+			page := r.URL.Query().Get("PageNumber")
+			requestedPages = append(requestedPages, symbol+":"+page)
+			if symbol == failedSymbol && page == "1" && failPageOne {
+				failPageOne = false
+				http.Error(w, "temporary page-one failure", http.StatusServiceUnavailable)
+				return
+			}
+			letter := map[string]any{
+				"TracingNo":       symbol + "-001",
+				"Symbol":          symbol,
+				"Title":           "گزارش آزمایشی " + symbol,
+				"CompanyName":     "شرکت آزمایشی",
+				"PublishDateTime": "2026-12-25T10:00:00",
+				"Url":             "https://www.codal.ir/report",
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Total": 20, "Page": 1, "Letters": []map[string]any{letter},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date":             "1405/09/01",
+		"send_history":           "1",
+		"codal_provider_order":   "brsapi_codal,codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global",
+		"codal_provider_enabled": "codal_search",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"),
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	worker.codal = marketdata.NewCodalClient(upstream.Client(), upstream.URL+"/search")
+	worker.codal.SetMinRequestGap(0)
+
+	_, firstErr := worker.RunOnce(ctx)
+	if firstErr == nil {
+		t.Fatal("first cycle should report the simulated page-one failure")
+	}
+	firstKey := "collector.codal.search." + watchlist[0].InstrumentCode
+	secondKey := "collector.codal.search." + watchlist[1].InstrumentCode
+	var firstState codalSearchState
+	found, err := store.GetState(ctx, firstKey, &firstState)
+	if err != nil || !found || firstState.BackfillPage != 2 {
+		t.Fatalf("successful first symbol state = %#v found=%v err=%v", firstState, found, err)
+	}
+	var secondState codalSearchState
+	found, err = store.GetState(ctx, secondKey, &secondState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found {
+		t.Fatalf("failed page-one symbol should not have a persisted cursor: %#v", secondState)
+	}
+
+	requestedPages = requestedPages[:0]
+	second, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.CodalInserted != 1 {
+		t.Fatalf("recovery inserted %d reports, want only the previously missing symbol", second.CodalInserted)
+	}
+	want := []string{watchlist[0].Symbol + ":1", watchlist[1].Symbol + ":1"}
+	if fmt.Sprint(requestedPages) != fmt.Sprint(want) {
+		t.Fatalf("recovery page-one order = %v, want %v", requestedPages, want)
+	}
+	messages, err := store.Messages(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 {
+		t.Fatalf("stored %d messages after page-one recovery, want 2", len(messages))
+	}
+}
+
+func TestCodalSearchDeduplicatesRepeatedWatchlistSymbols(t *testing.T) {
+	var searchCalls int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/Msg/GetMsgByFlow/0/200":
+			_, _ = io.WriteString(w, "{\"msg\":[]}")
+		case "/search":
+			searchCalls++
+			symbol := r.URL.Query().Get("Symbol")
+			if symbol != "فولاد" || r.URL.Query().Get("PageNumber") != "1" {
+				http.Error(w, "unexpected Codal query", http.StatusBadRequest)
+				return
+			}
+			letter := map[string]any{
+				"TracingNo":       "F-001",
+				"Symbol":          symbol,
+				"Title":           "گزارش فولاد",
+				"CompanyName":     "فولاد مبارکه",
+				"PublishDateTime": "2026-12-25T10:00:00",
+				"Url":             "https://www.codal.ir/report",
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Total": 20, "Page": 1, "Letters": []map[string]any{letter},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "codal-search-duplicate-symbol.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, item := range []storage.WatchItem{
+		{InstrumentCode: "12345678901234567", Symbol: "فولاد", Name: "فولاد مبارکه"},
+		{InstrumentCode: "12345678901234568", Symbol: "فولاد", Name: "فولاد مبارکه"},
+	} {
+		if _, err := store.AddWatchItem(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SaveSettings(ctx, map[string]string{
+		"start_date":             "1405/09/01",
+		"send_history":           "1",
+		"codal_provider_order":   "brsapi_codal,codal_search,tsetmc_prepared_symbol,tsetmc_prepared_global",
+		"codal_provider_enabled": "codal_search",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	worker := New(store, marketdata.NewTSETMCClient(upstream.Client(), upstream.URL+"/api"),
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	worker.codal = marketdata.NewCodalClient(upstream.Client(), upstream.URL+"/search")
+	worker.codal.SetMinRequestGap(0)
+
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CodalFetched != 1 || result.CodalInserted != 1 || searchCalls != 1 {
+		t.Fatalf("duplicate-symbol collection = %#v, Codal search calls=%d; want one request and one insert", result, searchCalls)
+	}
+}
