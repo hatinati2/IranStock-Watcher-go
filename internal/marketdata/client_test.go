@@ -157,3 +157,40 @@ func TestCollectionClientInputValidation(t *testing.T) {
 		t.Fatal("oversized Codal limit should be rejected")
 	}
 }
+
+
+func TestCodalSearchIncludesPythonFiltersAndAcceptsStringTotal(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("Symbol") != "فولاد" || query.Get("PageNumber") != "3" ||
+			query.Get("FromDate") != "1300/01/01" || query.Get("ToDate") == "" ||
+			query.Get("search") != "true" || query.Get("Audited") != "true" ||
+			query.Get("AuditorRef") != "-1" || query.Get("Category") != "-1" ||
+			query.Get("Childs") != "false" || query.Get("CompanyState") != "-1" ||
+			query.Get("CompanyType") != "-1" || query.Get("Consolidatable") != "true" ||
+			query.Get("IsNotAudited") != "false" || query.Get("Length") != "-1" ||
+			query.Get("LetterType") != "-1" || query.Get("Mains") != "true" ||
+			query.Get("NotAudited") != "true" || query.Get("NotConsolidatable") != "true" ||
+			query.Get("Publisher") != "false" || query.Get("ReportingType") != "-1" ||
+			query.Get("TracingNo") != "-1" {
+			t.Fatalf("unexpected Codal search query: %v", query)
+		}
+		if r.Header.Get("Referer") != "https://www.codal.ir/" ||
+			r.Header.Get("Origin") != "https://www.codal.ir" {
+			t.Fatalf("Codal origin headers missing: %#v", r.Header)
+		}
+		_, _ = fmt.Fprint(w, `{"Total":"41","Page":3,"Letters":[{"TracingNo":"9001","Symbol":"فولاد","Title":"گزارش","PublishDateTime":"2026-12-25"}]}`)
+	}))
+	defer server.Close()
+
+	client := NewCodalClient(server.Client(), server.URL+"/q")
+	client.SetMinRequestGap(0)
+	result, err := client.SearchFilings(context.Background(), "فولاد", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Total != 41 || result.Page != 3 || len(result.Letters) != 1 ||
+		string(result.Letters[0].TracingNo) != "9001" {
+		t.Fatalf("unexpected Codal search result: %#v", result)
+	}
+}

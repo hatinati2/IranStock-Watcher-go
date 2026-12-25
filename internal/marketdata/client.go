@@ -12,7 +12,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/hatinati2/IranStock-Watcher-go/internal/jalali"
 )
 
 const (
@@ -20,6 +23,9 @@ const (
 	DefaultCodalBaseURL  = "https://search.codal.ir/api/search/v2/q"
 	defaultUserAgent     = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 	maxResponseBytes     = 4 << 20
+	CodalPageSize = 20
+	CodalMaxPagesPerSymbol = 10
+	CodalMinRequestGap = 4 * time.Second
 )
 
 var ErrRateLimited = errors.New("upstream rate limited the request")
@@ -246,9 +252,37 @@ type CodalSearchResult struct {
 	Letters []CodalLetter `json:"Letters"`
 }
 
+func (r *CodalSearchResult) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Total   json.RawMessage `json:"Total"`
+		Page    int             `json:"Page"`
+		Letters []CodalLetter   `json:"Letters"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	rawTotal := strings.TrimSpace(strings.Trim(string(wire.Total), "\""))
+	rawTotal = strings.ReplaceAll(strings.ReplaceAll(NormalizePersian(rawTotal), ",", ""), "٬", "")
+	if rawTotal != "" && rawTotal != "null" {
+		total, err := strconv.Atoi(rawTotal)
+		if err != nil || total < 0 {
+			return errors.New("Codal total count is invalid")
+		}
+		r.Total = total
+	} else {
+		r.Total = 0
+	}
+	r.Page = wire.Page
+	r.Letters = wire.Letters
+	return nil
+}
+
 type CodalClient struct {
-	baseURL string
-	http    *http.Client
+	baseURL       string
+	http          *http.Client
+	requestMu     sync.Mutex
+	lastRequest   time.Time
+	minRequestGap time.Duration
 }
 
 func NewCodalClient(client *http.Client, baseURL string) *CodalClient {
@@ -258,7 +292,16 @@ func NewCodalClient(client *http.Client, baseURL string) *CodalClient {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = DefaultCodalBaseURL
 	}
-	return &CodalClient{baseURL: baseURL, http: client}
+	return &CodalClient{baseURL: baseURL, http: client, minRequestGap: CodalMinRequestGap}
+}
+
+func (c *CodalClient) SetMinRequestGap(gap time.Duration) {
+	if gap < 0 {
+		gap = 0
+	}
+	c.requestMu.Lock()
+	c.minRequestGap = gap
+	c.requestMu.Unlock()
 }
 
 func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int) (CodalSearchResult, error) {
@@ -278,13 +321,37 @@ func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int
 		return CodalSearchResult{}, fmt.Errorf("parse Codal endpoint: %w", err)
 	}
 	params := endpoint.Query()
-	params.Set("Symbol", symbol)
-	params.Set("PageNumber", strconv.Itoa(page))
-	params.Set("search", "true")
+	for key, value := range map[string]string{
+		"Audited": "true", "AuditorRef": "-1", "Category": "-1", "Childs": "false",
+		"CompanyState": "-1", "CompanyType": "-1", "Consolidatable": "true",
+		"IsNotAudited": "false", "Length": "-1", "LetterType": "-1", "Mains": "true",
+		"NotAudited": "true", "NotConsolidatable": "true", "PageNumber": strconv.Itoa(page),
+		"Publisher": "false", "ReportingType": "-1", "TracingNo": "-1", "search": "true",
+		"Symbol": symbol, "FromDate": "1300/01/01",
+		"ToDate": jalali.FromGregorian(time.Now()).ASCII(),
+	} {
+		params.Set(key, value)
+	}
 	endpoint.RawQuery = params.Encode()
 
+	c.requestMu.Lock()
+	defer c.requestMu.Unlock()
+	if remaining := c.minRequestGap - time.Since(c.lastRequest); remaining > 0 {
+		timer := time.NewTimer(remaining)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return CodalSearchResult{}, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	c.lastRequest = time.Now()
+
 	var result CodalSearchResult
-	if err := getJSON(ctx, c.http, endpoint.String(), &result); err != nil {
+	if err := getJSONWithHeaders(ctx, c.http, endpoint.String(), &result, map[string]string{
+		"Referer": "https://www.codal.ir/",
+		"Origin":  "https://www.codal.ir",
+	}); err != nil {
 		return CodalSearchResult{}, fmt.Errorf("Codal filing search: %w", err)
 	}
 	if result.Page == 0 {
@@ -294,6 +361,10 @@ func (c *CodalClient) SearchFilings(ctx context.Context, symbol string, page int
 }
 
 func getJSON(ctx context.Context, client *http.Client, endpoint string, destination any) error {
+	return getJSONWithHeaders(ctx, client, endpoint, destination, nil)
+}
+
+func getJSONWithHeaders(ctx context.Context, client *http.Client, endpoint string, destination any, headers map[string]string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("create upstream request: %w", err)
@@ -301,6 +372,9 @@ func getJSON(ctx context.Context, client *http.Client, endpoint string, destinat
 	req.Header.Set("User-Agent", defaultUserAgent)
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.7")
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
