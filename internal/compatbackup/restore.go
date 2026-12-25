@@ -82,13 +82,13 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 
 	result := RestoreResult{
 		StageID: filepath.Base(stageDir), StageDir: stageDir,
-		ManagerDBStagePath:     filepath.Join(stageDir, "restore-manager.sqlite3"),
-		UserBotDBStagePath:     filepath.Join(stageDir, "restore-user-bot.sqlite3"),
-		GoEnvStagePath:         filepath.Join(stageDir, "iranstock-watcher-go.env"),
-		ApplyScriptPath:        filepath.Join(stageDir, "apply-restore.sh"),
-		CreatedAt:              contents.manifest.CreatedAt,
-		AppVersion:             contents.manifest.AppVersion,
-		HasUserBotConfig: hasConfig,
+		ManagerDBStagePath: filepath.Join(stageDir, "restore-manager.sqlite3"),
+		UserBotDBStagePath: filepath.Join(stageDir, "restore-user-bot.sqlite3"),
+		GoEnvStagePath:     filepath.Join(stageDir, "iranstock-watcher-go.env"),
+		ApplyScriptPath:    filepath.Join(stageDir, "apply-restore.sh"),
+		CreatedAt:          contents.manifest.CreatedAt,
+		AppVersion:         contents.manifest.AppVersion,
+		HasUserBotConfig:   hasConfig,
 	}
 	if hasConfig {
 		result.UserBotConfigStagePath = filepath.Join(stageDir, "restore-user-bot.env")
@@ -117,11 +117,11 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 		return RestoreResult{}, err
 	}
 	stageManifest := map[string]any{
-		"source_format":        contents.manifest.Format,
-		"source_version":       contents.manifest.Version,
-		"source_created_at":    contents.manifest.CreatedAt,
-		"source_app_version":   contents.manifest.AppVersion,
-		"source_contains":      contents.manifest.Contains,
+		"source_format":       contents.manifest.Format,
+		"source_version":      contents.manifest.Version,
+		"source_created_at":   contents.manifest.CreatedAt,
+		"source_app_version":  contents.manifest.AppVersion,
+		"source_contains":     contents.manifest.Contains,
 		"has_user_bot_config": hasConfig,
 		"live_files_replaced": false,
 	}

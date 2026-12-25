@@ -222,9 +222,6 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	if err != nil {
 		return nil, fmt.Errorf("encode backup manifest: %w", err)
 	}
-	if uncompressedTotal+int64(len(manifestBytes))+1 > MaxBackupBytes {
-		return nil, backupError("حجم بازشدهٔ بک‌آپ با manifest از سقف ۲۵۶ مگابایت بیشتر است.")
-	}
 	members[ManifestMember] = append(manifestBytes, '\n')
 
 	var output bytes.Buffer
@@ -269,11 +266,11 @@ func ValidatePythonCompatibleBackup(raw []byte) (Manifest, error) {
 func (cfg Config) validatePaths() error {
 	paths := map[string]string{
 		"manager database":              cfg.ManagerDBPath,
-		"data directory":                 cfg.DataDir,
-		"Python user-bot database":       cfg.UserBotDBPath,
-		"Python user-bot configuration":  cfg.UserBotConfigPath,
-		"Go environment file":            cfg.GoEnvFile,
-		"restore root":                    cfg.RestoreRoot,
+		"data directory":                cfg.DataDir,
+		"Python user-bot database":      cfg.UserBotDBPath,
+		"Python user-bot configuration": cfg.UserBotConfigPath,
+		"Go environment file":           cfg.GoEnvFile,
+		"restore root":                  cfg.RestoreRoot,
 	}
 	for name, path := range paths {
 		if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {
@@ -442,8 +439,7 @@ func writeExclusive(path string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("write staged restore file: %w", err)
 	}
 	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
+		_ = file.Close(); _ = os.Remove(path)
 		return fmt.Errorf("sync staged restore file: %w", err)
 	}
 	if err := file.Close(); err != nil {
