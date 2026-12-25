@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 )
 
 const monitorEnabledStateKey = "monitor_enabled"
