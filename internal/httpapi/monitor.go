@@ -3,7 +3,6 @@ package httpapi
 import (
 	"net/http"
 	"time"
-
 )
 
 const monitorEnabledStateKey = "monitor_enabled"
