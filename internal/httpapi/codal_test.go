@@ -25,7 +25,7 @@ func (s *Server) codalTestPOST(w http.ResponseWriter, r *http.Request) {
 	}
 	watchlist, err := s.store.Watchlist(r.Context())
 	if err != nil {
-		s.redirectCodalTest(w, "codal_test_error", "خواندن واچ‌لیست ناموفق بود.")
+		s.redirectCodalTest(w, r, "codal_test_error", "خواندن واچ‌لیست ناموفق بود.")
 		return
 	}
 	startDate, err := calendarInputDate(strings.TrimSpace(settings["start_date"]))
