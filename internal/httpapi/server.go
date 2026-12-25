@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/compatbackup"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/telegram"
@@ -26,6 +27,7 @@ type Server struct {
 	tsetmc         *marketdata.TSETMCClient
 	codal          *marketdata.CodalClient
 	telegramClient *telegram.Client
+	backupConfig   compatbackup.Config
 }
 
 type response struct {
@@ -45,7 +47,13 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 		return nil, err
 	}
 
+	backupConfig := compatbackup.ConfigFromEnvironment(store.DatabasePath())
+	backupConfig.CurrentEnv["PANEL_PATH"] = basePath
+	backupConfig.CurrentEnv["ADMIN_USER"] = authConfig.AdminUser
+	backupConfig.CurrentEnv["ADMIN_PASSWORD_HASH"] = authConfig.AdminPasswordHash
+	backupConfig.CurrentEnv["SESSION_SECRET"] = authConfig.SessionSecret
 	s := &Server{
+		backupConfig:   backupConfig,
 		mux:            http.NewServeMux(),
 		basePath:       basePath,
 		store:          store,
@@ -64,6 +72,10 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("GET "+basePath+"/settings", s.settingsGET)
 	s.mux.HandleFunc("POST "+basePath+"/settings", s.settingsPOST)
 	s.mux.HandleFunc("GET "+basePath+"/api/jalali-calendar", s.jalaliCalendarGET)
+	s.mux.HandleFunc("GET "+basePath+"/backup", s.backupGET)
+	s.mux.HandleFunc("GET "+basePath+"/backup/export", s.backupExportGET)
+	s.mux.HandleFunc("POST "+basePath+"/backup/import", s.backupImportPOST)
+	s.mux.HandleFunc("GET "+basePath+"/backup/restore-script", s.backupRestoreScriptGET)
 	s.mux.HandleFunc("POST "+basePath+"/settings/telegram/test", s.telegramTestPOST)
 	s.mux.HandleFunc("GET "+basePath+"/alerts", s.alertsGET)
 	s.mux.HandleFunc("POST "+basePath+"/alerts/save", s.alertsSavePOST)
@@ -136,7 +148,11 @@ func (s *Server) Handler() http.Handler {
 		}
 
 		if r.Method == http.MethodPost {
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			maxBody := int64(64 << 10)
+			if r.URL.Path == s.basePath+"/backup/import" {
+				maxBody = maxBackupUpload
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 			if err := r.ParseForm(); err != nil {
 				http.Error(w, "درخواست نامعتبر یا بیش از اندازه بزرگ است.", http.StatusBadRequest)
 				return

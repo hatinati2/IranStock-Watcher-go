@@ -17,7 +17,8 @@ import (
 // Store is the persistent SQLite store for the Go panel. Its manager tables
 // intentionally retain the column names and constraints of the Python panel.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	path string
 }
 
 type WatchItem struct {
@@ -109,7 +110,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	conn.SetMaxIdleConns(1)
 	conn.SetConnMaxLifetime(0)
 
-	store := &Store{db: conn}
+	store := &Store{db: conn, path: absolutePath}
 	if err := store.initialize(ctx); err != nil {
 		_ = conn.Close()
 		return nil, err
