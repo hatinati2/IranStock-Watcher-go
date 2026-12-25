@@ -577,21 +577,26 @@ func TestCodalPageSearchesAndRestrictsExternalLinks(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"https://www.codal.ir/Reports/Decision.aspx?LetterSerial=abc",
-		"https://www.codal.ir/DownloadFile.aspx?hs=abc",
-		"https://www.codal.ir/DownloadFile.aspx?type=xls",
-		"https://www.codal.ir/Attachments/monthly.xlsx",
-		"https://www.codal.ir/ReportList.aspx?search&amp;TracingNo=1278432",
+		"https://www.codal.ir/",
 		"تاریخ ارسال: ۱۴۰۳/۰۹/۱۳",
 		"شناسه پیگیری:",
-		"دریافت Excel",
-		"دریافت فایل پیوست",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("expected Codal field/link %q was not rendered: %s", expected, body)
 		}
 	}
-	if strings.Contains(body, "evil.example") || strings.Contains(body, "codal.ir@") {
-		t.Fatalf("untrusted external host or userinfo URL was rendered as a Codal link: %s", body)
+	for _, hidden := range []string{
+		"evil.example",
+		"codal.ir@",
+		"DownloadFile.aspx",
+		"Attachments/monthly.xlsx",
+		"دریافت PDF",
+		"دریافت Excel",
+		"دریافت فایل پیوست",
+	} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("unexpected external/attachment content %q was rendered: %s", hidden, body)
+		}
 	}
 	if !strings.Contains(body, "صفحه بعد") {
 		t.Fatalf("pagination link was not rendered: %s", body)

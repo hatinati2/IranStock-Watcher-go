@@ -67,27 +67,24 @@ type codalPageData struct {
 }
 
 type codalLetterView struct {
-	Title         string
-	CompanyName   string
-	Symbol        string
-	LetterCode    string
-	TracingNo     string
-	PublishDate   string
-	SentDate      string
-	URL           string
-	PDFURL        string
-	ExcelURL      string
-	AttachmentURL string
+	Title       string
+	CompanyName string
+	Symbol      string
+	LetterCode  string
+	TracingNo   string
+	PublishDate string
+	SentDate    string
+	URL         string
 }
 
 var codalPage = template.Must(template.New("codal").Parse(`<!doctype html>
 <html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>اطلاعیه‌های کدال</title>
-<style>body{font-family:Tahoma,Arial;background:#f3f6fa;color:#17263d;margin:0}header,main{max-width:1080px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;background:white}nav{display:flex;gap:12px;flex-wrap:wrap}a{color:#1f4d86}.card{background:white;border:1px solid #e0e6ee;border-radius:12px;padding:20px;margin:14px 0}.search{display:flex;gap:10px;flex-wrap:wrap}.search input{flex:1;min-width:220px;padding:11px;border:1px solid #cbd4e1;border-radius:8px;font:inherit}button{padding:9px 16px;border:1px solid #cbd4e1;border-radius:8px;background:white;font:inherit}.primary{background:#1f4d86;color:white}.err{background:#fff0f0;color:#9e2525;padding:12px;border-radius:8px}.muted{color:#77869a;font-size:12px}.letter{padding:14px 0;border-bottom:1px solid #e8edf3;line-height:1.9}.letter:last-child{border-bottom:0}.letter-links{display:flex;gap:12px;flex-wrap:wrap}.pager{display:flex;justify-content:space-between;margin-top:16px}</style>
+<style>body{font-family:Tahoma,Arial;background:#f3f6fa;color:#17263d;margin:0}header,main{max-width:1080px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;background:white}nav{display:flex;gap:12px;flex-wrap:wrap}a{color:#1f4d86}.card{background:white;border:1px solid #e0e6ee;border-radius:12px;padding:20px;margin:14px 0}.search{display:flex;gap:10px;flex-wrap:wrap}.search input{flex:1;min-width:220px;padding:11px;border:1px solid #cbd4e1;border-radius:8px;font:inherit}button{padding:9px 16px;border:1px solid #cbd4e1;border-radius:8px;background:white;font:inherit}.primary{background:#1f4d86;color:white}.err{background:#fff0f0;color:#9e2525;padding:12px;border-radius:8px}.muted{color:#77869a;font-size:12px}.letter{padding:14px 0;border-bottom:1px solid #e8edf3;line-height:1.9}.letter:last-child{border-bottom:0}.pager{display:flex;justify-content:space-between;margin-top:16px}</style>
 <header><strong>اطلاعیه‌های کدال</strong><nav><a href="{{.BasePath}}/">داشبورد</a><a href="{{.BasePath}}/settings">تنظیمات</a><a href="{{.BasePath}}/watchlist">واچ‌لیست</a><a href="{{.BasePath}}/symbols">جست‌وجوی نماد</a><a href="{{.BasePath}}/messages">پیام‌ها</a></nav><form method="post" action="{{.BasePath}}/logout"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button>خروج</button></form></header>
 <main><section class="card"><h3>جست‌وجوی اطلاعیه‌ها</h3><form class="search" method="get" action="{{.BasePath}}/codal"><input name="symbol" value="{{.Symbol}}" maxlength="40" required placeholder="نماد؛ مثلاً وبملت"><button class="primary">دریافت اطلاعیه‌ها</button></form><p class="muted">هر صفحه معمولاً ۲۰ اطلاعیه دارد. این صفحه داده را مستقیم از API جست‌وجوی عمومی کدال می‌خواند.</p></section>
 {{if .Error}}<div class="err">{{.Error}}</div>{{end}}
 {{if .Symbol}}<section class="card"><h3>نتایج {{.Symbol}} — صفحه {{.Page}} از {{.Total}} اطلاعیه</h3>
-{{if .Letters}}{{range .Letters}}<article class="letter"><strong>{{.Title}}</strong><div class="muted">{{.CompanyName}} | {{.Symbol}} | {{.LetterCode}}{{if .TracingNo}} | شناسه پیگیری: <span dir="ltr">{{.TracingNo}}</span>{{end}}{{if .PublishDate}} | تاریخ انتشار: {{.PublishDate}}{{end}}{{if .SentDate}} | تاریخ ارسال: {{.SentDate}}{{end}}</div><div class="letter-links">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">مشاهده اطلاعیه در کدال</a>{{end}}{{if .PDFURL}}<a href="{{.PDFURL}}" target="_blank" rel="noopener noreferrer">دریافت PDF</a>{{end}}{{if .ExcelURL}}<a href="{{.ExcelURL}}" target="_blank" rel="noopener noreferrer">دریافت Excel</a>{{end}}{{if .AttachmentURL}}<a href="{{.AttachmentURL}}" target="_blank" rel="noopener noreferrer">دریافت فایل پیوست</a>{{end}}</div></article>{{end}}{{else}}<p>اطلاعیه‌ای پیدا نشد.</p>{{end}}
+{{if .Letters}}{{range .Letters}}<article class="letter"><strong>{{.Title}}</strong><div class="muted">{{.CompanyName}} | {{.Symbol}} | {{.LetterCode}}{{if .TracingNo}} | شناسه پیگیری: <span dir="ltr">{{.TracingNo}}</span>{{end}}{{if .PublishDate}} | تاریخ انتشار: {{.PublishDate}}{{end}}{{if .SentDate}} | تاریخ ارسال: {{.SentDate}}{{end}}</div>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">مشاهده اطلاعیه در کدال</a>{{end}}</article>{{end}}{{else}}<p>اطلاعیه‌ای پیدا نشد.</p>{{end}}
 <div class="pager">{{if .HasPrev}}<a href="{{.PrevURL}}">صفحه قبل</a>{{else}}<span></span>{{end}}{{if .HasNext}}<a href="{{.NextURL}}">صفحه بعد</a>{{end}}</div></section>{{end}}
 </main></html>`))
 
@@ -121,8 +118,7 @@ func (s *Server) codalGET(w http.ResponseWriter, r *http.Request) {
 					Title: letter.Title, CompanyName: letter.CompanyName, Symbol: letter.Symbol,
 					LetterCode: letter.LetterCode, TracingNo: string(letter.TracingNo),
 					PublishDate: letter.PublishDate, SentDate: letter.SentDate,
-					URL: codalReportURL(letter), PDFURL: codalLink(letter.PDFURL),
-					ExcelURL: codalLink(letter.ExcelURL), AttachmentURL: codalLink(letter.AttachmentURL),
+					URL: codalReportURL(letter),
 				})
 			}
 			data.HasPrev = page > 1
@@ -145,11 +141,9 @@ func codalReportURL(letter marketdata.CodalLetter) string {
 	if link := codalLink(letter.URL); link != "" {
 		return link
 	}
-	tracingNo := strings.TrimSpace(string(letter.TracingNo))
-	if tracingNo == "" {
-		return ""
-	}
-	return "https://www.codal.ir/ReportList.aspx?search&TracingNo=" + url.QueryEscape(tracingNo)
+	// Match the Python collector: missing or invalid report URLs fall back
+	// to the Codal home page rather than inventing a report-list query.
+	return "https://www.codal.ir/"
 }
 
 func codalLink(raw string) string {
