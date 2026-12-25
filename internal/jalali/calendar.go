@@ -41,7 +41,7 @@ type Month struct {
 	Month       int    `json:"month"`
 	MonthTitle  string `json:"month_title"`
 	MonthName   string `json:"month_name"`
-	DaysInMonth int   `json:"days_in_month"`
+	DaysInMonth int    `json:"days_in_month"`
 	Cells       []*int `json:"cells"`
 	TodayDay    int    `json:"today_day"`
 }
