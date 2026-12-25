@@ -23,7 +23,13 @@ func main() {
 		addr = "0.0.0.0:8080"
 	}
 
-	api := httpapi.New()
+	panelPath := os.Getenv("PANEL_PATH")
+	api, err := httpapi.New(panelPath)
+	if err != nil {
+		logger.Error("invalid panel path", "error", err)
+		os.Exit(1)
+	}
+
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           api.Handler(),
@@ -39,7 +45,7 @@ func main() {
 
 	serverErrors := make(chan error, 1)
 	go func() {
-		logger.Info("HTTP server starting", "addr", addr, "transport", "HTTP")
+		logger.Info("HTTP server starting", "addr", addr, "panel_path", panelPath, "transport", "HTTP")
 		serverErrors <- server.ListenAndServe()
 	}()
 
