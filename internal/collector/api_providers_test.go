@@ -297,4 +297,7 @@ func TestCodalSearchProviderUsesPythonGlobalBackfillBudget(t *testing.T) {
 	if len(messages) != 18*pageSize {
 		t.Fatalf("stored %d Codal messages, want %d", len(messages), 18*pageSize)
 	}
+	if messages[0].PublishedAt != "۱۴۰۵/۱۰/۰۴ ۱۰:۰۰:۰۰" {
+		t.Fatalf("Codal published_at = %q, want Python-compatible Jalali date/time", messages[0].PublishedAt)
+	}
 }

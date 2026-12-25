@@ -3,6 +3,7 @@ package jalali
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -158,6 +159,63 @@ func ParsePublishedDate(value string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return date, true
+}
+
+
+var codalDateTimePattern = regexp.MustCompile(`(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?`)
+
+// FormatCodalDateTime mirrors the Python manager's codal_datetime_text:
+// dates are stored as Jalali dates with Persian digits, and a supplied clock
+// is preserved as HH:mm:ss without applying timezone conversion.
+func FormatCodalDateTime(value string) string {
+	raw := strings.TrimSpace(ASCIIDigits(value))
+	if raw == "" {
+		return ""
+	}
+	match := codalDateTimePattern.FindStringSubmatch(raw)
+	if len(match) == 0 {
+		if parsed, ok := ParsePublishedDate(raw); ok {
+			return FromGregorian(parsed).Persian()
+		}
+		return PersianDigits(raw)
+	}
+
+	year, errYear := strconv.Atoi(match[1])
+	month, errMonth := strconv.Atoi(match[2])
+	day, errDay := strconv.Atoi(match[3])
+	if errYear != nil || errMonth != nil || errDay != nil {
+		return PersianDigits(raw)
+	}
+
+	var jalaliDate Date
+	if year >= MinYear && year <= MaxYear {
+		jalaliDate = Date{Year: year, Month: month, Day: day}
+		if jalaliDate.Validate() != nil {
+			return PersianDigits(raw)
+		}
+	} else {
+		gregorianDate := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+		if gregorianDate.Year() != year || int(gregorianDate.Month()) != month || gregorianDate.Day() != day {
+			return PersianDigits(raw)
+		}
+		jalaliDate = FromGregorian(gregorianDate)
+	}
+
+	result := jalaliDate.ASCII()
+	if match[4] != "" && match[5] != "" {
+		hour, errHour := strconv.Atoi(match[4])
+		minute, errMinute := strconv.Atoi(match[5])
+		second := 0
+		var errSecond error
+		if match[6] != "" {
+			second, errSecond = strconv.Atoi(match[6])
+		}
+		if errHour != nil || errMinute != nil || errSecond != nil {
+			return PersianDigits(raw)
+		}
+		result += fmt.Sprintf(" %02d:%02d:%02d", hour, minute, second)
+	}
+	return PersianDigits(result)
 }
 
 func DaysInMonth(year, month int) int {

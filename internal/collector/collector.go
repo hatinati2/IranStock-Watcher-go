@@ -715,7 +715,7 @@ func (c *Collector) saveDirectCodalCandidates(
 	for _, candidate := range candidates {
 		filing := candidate.Letter
 		title := firstNonEmpty(strings.TrimSpace(filing.Title), "اطلاعیه جدید کدال")
-		publishedAt := firstNonEmpty(strings.TrimSpace(filing.PublishDate), strings.TrimSpace(filing.SentDate))
+		publishedAt := codalLetterPublishedAt(filing)
 		published, validDate := jalali.ParsePublishedDate(publishedAt)
 		if !validDate || published.Before(startDate) {
 			continue
@@ -731,7 +731,7 @@ func (c *Collector) saveDirectCodalCandidates(
 		}
 		wasInserted, enqueueErr := c.saveMessage(ctx, storage.Message{
 			Source: "codal", ExternalID: candidate.ExternalID, Symbol: symbol,
-			Title: title, Body: body, PublishedAt: publishedAt, URL: link,
+			Title: title, Body: body, PublishedAt: jalali.FormatCodalDateTime(publishedAt), URL: link,
 		}, destinations, deliver, allowBackfill)
 		if enqueueErr != nil {
 			return inserted, fmt.Errorf("persist Codal search result %s: %w", candidate.ExternalID, enqueueErr)
@@ -743,10 +743,22 @@ func (c *Collector) saveDirectCodalCandidates(
 	return inserted, nil
 }
 
+
+func codalLetterPublishedAt(letter marketdata.CodalLetter) string {
+	return firstNonEmpty(
+		strings.TrimSpace(letter.PublishDate),
+		strings.TrimSpace(letter.SentDate),
+		strings.TrimSpace(string(letter.PublishDateTimeGregorian)),
+		strings.TrimSpace(string(letter.SentDateTimeGregorian)),
+		strings.TrimSpace(string(letter.Published)),
+		strings.TrimSpace(string(letter.Sent)),
+	)
+}
+
 func oldestCodalReportDate(letters []marketdata.CodalLetter) (time.Time, bool) {
 	var oldest time.Time
 	for _, letter := range letters {
-		published, ok := jalali.ParsePublishedDate(firstNonEmpty(strings.TrimSpace(letter.PublishDate), strings.TrimSpace(letter.SentDate)))
+		published, ok := jalali.ParsePublishedDate(codalLetterPublishedAt(letter))
 		if !ok {
 			continue
 		}
@@ -859,7 +871,7 @@ func (c *Collector) collectBrsAPICodal(
 			message := storage.Message{
 				Source: "codal", ExternalID: externalID, Symbol: instrument.Symbol,
 				Title: strings.TrimSpace(report.Title), Body: strings.TrimSpace(report.CompanyName),
-				PublishedAt: publishedAt, URL: strings.TrimSpace(report.URL),
+				PublishedAt: jalali.FormatCodalDateTime(publishedAt), URL: strings.TrimSpace(report.URL),
 			}
 			wasInserted, enqueueErr := c.saveMessage(
 				ctx, message, destinations, allowDelivery, allowBackfill,
@@ -942,10 +954,11 @@ func preparedCodalMessage(
 	if title == "" {
 		return storage.Message{}, false
 	}
-	publishedAt := strings.TrimSpace(filing.PublishDateTimeGregorian)
-	if publishedAt == "" {
-		publishedAt = string(filing.PublishDateTimeDEven)
-	}
+	publishedAt := firstNonEmpty(
+		strings.TrimSpace(filing.PublishDateTimeGregorian),
+		strings.TrimSpace(filing.SentDateTimeGregorian),
+		string(filing.PublishDateTimeDEven),
+	)
 	published, validDate := jalali.ParsePublishedDate(publishedAt)
 	if !validDate || published.Before(startDate) {
 		return storage.Message{}, false
@@ -953,7 +966,7 @@ func preparedCodalMessage(
 	return storage.Message{
 		Source: "codal", ExternalID: codalExternalID(filing, watchItem),
 		Symbol: firstNonEmpty(strings.TrimSpace(filing.Symbol), watchItem.Symbol),
-		Title:  title, Body: codalBody(filing), PublishedAt: publishedAt,
+		Title:  title, Body: codalBody(filing), PublishedAt: jalali.FormatCodalDateTime(publishedAt),
 	}, true
 }
 
