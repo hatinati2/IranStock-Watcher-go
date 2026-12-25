@@ -50,7 +50,7 @@ else
         aarch64|arm64) arch="arm64" ;;
         *) die "Unsupported CPU architecture: $machine (supported: amd64, arm64)." ;;
     esac
-    version="$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -n 1)"
+    version="$(curl -fsSL 'https://go.dev/VERSION?m=text' | sed -n '1p')"
     [[ "$version" =~ ^go[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "Could not determine the current stable Go version."
     archive="${version}.linux-${arch}.tar.gz"
     log "Downloading official Go toolchain ${version} for linux/${arch}"
