@@ -177,3 +177,42 @@ func TestTSETMCPublicationParsingUsesTehranEpochAndJalaliDisplay(t *testing.T) {
 		t.Fatal("valid date should still be displayed without an epoch")
 	}
 }
+
+func TestTSETMCCollectorTreatsNullCursorAsMissingButEmptyArrayAsEstablished(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(ctx, filepath.Join(t.TempDir(), "user-bot.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.UpsertUser(ctx, User{TelegramUserID: 8, ChatID: 8}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddSymbol(ctx, 8, Symbol{InsCode: "88", Symbol: "نماد"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(time.FixedZone("Asia/Tehran", 3*3600+30*60))
+	source := &testTSETMCMessageSource{messages: []marketdata.UserBotMarketMessage{
+		tsetmcMessage("1", now.Format("20060102"), now.Format("150405"), "پیام قدیمی", ""),
+	}}
+	collector := NewTSETMCCollector(store, source, nil)
+
+	if err := store.SetGlobalState(ctx, tsetmcSeenStatePrefix+"88", nil); err != nil {
+		t.Fatal(err)
+	}
+	first := collector.Poll(ctx)
+	if first.NewMessages != 0 {
+		t.Fatalf("JSON null cursor must baseline, got %#v", first)
+	}
+
+	if err := store.SetGlobalState(ctx, tsetmcSeenStatePrefix+"88", []string{}); err != nil {
+		t.Fatal(err)
+	}
+	source.messages = []marketdata.UserBotMarketMessage{
+		tsetmcMessage("2", now.Format("20060102"), now.Format("150505"), "پیام جدید", "متن"),
+	}
+	second := collector.Poll(ctx)
+	if second.NewMessages != 1 || second.DeliveriesQueued != 1 {
+		t.Fatalf("empty-array cursor should be an established baseline: %#v", second)
+	}
+}

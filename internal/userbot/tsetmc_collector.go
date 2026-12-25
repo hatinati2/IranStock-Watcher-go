@@ -132,6 +132,9 @@ func (c *TSETMCCollector) processInstrumentMessages(
 	stateKey := tsetmcSeenStatePrefix + instrument.InsCode
 	var previous []string
 	hasPrevious, stateErr := c.store.GetGlobalState(ctx, stateKey, &previous)
+	// Python treats a persisted JSON null as a missing cursor; an empty array
+	// is different and means the baseline was established with no source rows.
+	hasPrevious = hasPrevious && previous != nil
 	if stateErr != nil {
 		// A malformed or unreadable cursor must seed a fresh baseline rather
 		// than replay the source's entire historical message list.
@@ -228,7 +231,11 @@ func parseTSETMCMessagePublication(message marketdata.UserBotMarketMessage) tset
 	dateDigits = digitsOnly(dateDigits)
 	publicationDate, ok := jalali.ParsePublishedDate(dateDigits)
 	if !ok {
-		return tsetmcPublication{dateKey: "99999999", clock: digitsOnly(asciiDigits(string(message.Time)))}
+		rawClock := digitsOnly(asciiDigits(string(message.Time)))
+		if len(rawClock) > 6 {
+			rawClock = rawClock[len(rawClock)-6:]
+		}
+		return tsetmcPublication{dateKey: "99999999", clock: rawClock}
 	}
 	jalaliDate := jalali.FromGregorian(publicationDate)
 	display := jalaliDate.Persian()
@@ -238,6 +245,7 @@ func parseTSETMCMessagePublication(message marketdata.UserBotMarketMessage) tset
 	sortClock := rawClock
 	if len(rawClock) > 6 {
 		rawClock = rawClock[len(rawClock)-6:]
+		sortClock = rawClock
 	}
 	if len(rawClock) > 0 && strings.Trim(rawClock, "0") != "" {
 		formattedClock := strings.Repeat("0", maxInt(0, 6-len(rawClock))) + rawClock
