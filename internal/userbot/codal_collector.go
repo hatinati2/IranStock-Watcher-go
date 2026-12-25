@@ -1171,10 +1171,10 @@ func (c *CodalCollector) persistRateLimit(ctx context.Context, upstream *marketd
 	}
 	retryAfter := codalRetryAfter(header)
 	state := codalCooldownState{
-		CooldownUntilEpoch: float64(c.now().Add(time.Duration(retryAfter) * time.Second).UnixNano()) / float64(time.Second),
-		RetryAfterHeader: header,
-		RetryAfterSeconds: retryAfter,
-		CooldownSeconds: retryAfter,
+		CooldownUntilEpoch: float64(c.now().Add(time.Duration(retryAfter)*time.Second).UnixNano()) / float64(time.Second),
+		RetryAfterHeader:   header,
+		RetryAfterSeconds:  retryAfter,
+		CooldownSeconds:    retryAfter,
 	}
 	_ = c.store.SetGlobalState(ctx, userBotCodalRateLimitState, state)
 	return &codalRateLimitError{cooldownSeconds: retryAfter, retryAfter: header}
