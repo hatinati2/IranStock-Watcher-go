@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -17,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"errors"
 
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 	_ "modernc.org/sqlite"
@@ -49,8 +49,14 @@ var userBotTables = []string{
 }
 
 type Error struct{ Message string }
-func (e *Error) Error() string { return e.Message }
-func backupError(message string) error { return &Error{Message: message} }
+
+func (e *Error) Error() string {
+	return e.Message
+}
+
+func backupError(message string) error {
+	return &Error{Message: message}
+}
 
 type Config struct {
 	ManagerDBPath     string
@@ -196,15 +202,15 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	}
 	manifest := Manifest{
 		Format: Format, Version: Version,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		CreatedAt:  time.Now().UTC().Format(time.RFC3339),
 		AppVersion: truncate(cfg.AppVersion, 128),
 		Contains: map[string]bool{
-			"manager_database": true,
-			"user_bot_database": true,
-			"manager_environment": true,
+			"manager_database":                 true,
+			"user_bot_database":                true,
+			"manager_environment":              true,
 			"user_bot_credentials_and_channel": configExists,
-			"user_bot_data_available": userCount > 0,
-			"user_bot_database_was_present": userBotExists,
+			"user_bot_data_available":          userCount > 0,
+			"user_bot_database_was_present":    userBotExists,
 		},
 		Files: make(map[string]FileDigest, len(members)),
 	}
@@ -215,6 +221,9 @@ func CreatePythonCompatibleBackup(ctx context.Context, store *storage.Store, cfg
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("encode backup manifest: %w", err)
+	}
+	if uncompressedTotal+int64(len(manifestBytes))+1 > MaxBackupBytes {
+		return nil, backupError("حجم بازشدهٔ بک‌آپ با manifest از سقف ۲۵۶ مگابایت بیشتر است.")
 	}
 	members[ManifestMember] = append(manifestBytes, '\n')
 
@@ -259,10 +268,12 @@ func ValidatePythonCompatibleBackup(raw []byte) (Manifest, error) {
 
 func (cfg Config) validatePaths() error {
 	paths := map[string]string{
-		"manager database": cfg.ManagerDBPath, "data directory": cfg.DataDir,
-		"Python user-bot database": cfg.UserBotDBPath,
-		"Python user-bot configuration": cfg.UserBotConfigPath,
-		"Go environment file": cfg.GoEnvFile, "restore root": cfg.RestoreRoot,
+		"manager database":              cfg.ManagerDBPath,
+		"data directory":                 cfg.DataDir,
+		"Python user-bot database":       cfg.UserBotDBPath,
+		"Python user-bot configuration":  cfg.UserBotConfigPath,
+		"Go environment file":            cfg.GoEnvFile,
+		"restore root":                    cfg.RestoreRoot,
 	}
 	for name, path := range paths {
 		if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {
@@ -410,23 +421,29 @@ func systemdQuote(value string) string {
 }
 
 func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+	return "'" + strings.ReplaceAll(value, "'", " '\\''") + "'"
 }
 
 func truncate(value string, limit int) string {
-	if len(value) <= limit { return value }
+	if len(value) <= limit {
+		return value
+	}
 	return value[:limit]
 }
 
 func writeExclusive(path string, data []byte, mode os.FileMode) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil { return fmt.Errorf("create staged restore file: %w", err) }
+	if err != nil {
+		return fmt.Errorf("create staged restore file: %w", err)
+	}
 	if _, err := file.Write(data); err != nil {
-		_ = file.Close(); _ = os.Remove(path)
+		_ = file.Close()
+		_ = os.Remove(path)
 		return fmt.Errorf("write staged restore file: %w", err)
 	}
 	if err := file.Sync(); err != nil {
-		_ = file.Close(); _ = os.Remove(path)
+		_ = file.Close()
+		_ = os.Remove(path)
 		return fmt.Errorf("sync staged restore file: %w", err)
 	}
 	if err := file.Close(); err != nil {
@@ -439,4 +456,3 @@ func writeExclusive(path string, data []byte, mode os.FileMode) error {
 	}
 	return nil
 }
-

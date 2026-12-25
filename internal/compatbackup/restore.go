@@ -82,11 +82,12 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 
 	result := RestoreResult{
 		StageID: filepath.Base(stageDir), StageDir: stageDir,
-		ManagerDBStagePath: filepath.Join(stageDir, "restore-manager.sqlite3"),
-		UserBotDBStagePath: filepath.Join(stageDir, "restore-user-bot.sqlite3"),
-		GoEnvStagePath: filepath.Join(stageDir, "iranstock-watcher-go.env"),
-		ApplyScriptPath: filepath.Join(stageDir, "apply-restore.sh"),
-		CreatedAt: contents.manifest.CreatedAt, AppVersion: contents.manifest.AppVersion,
+		ManagerDBStagePath:     filepath.Join(stageDir, "restore-manager.sqlite3"),
+		UserBotDBStagePath:     filepath.Join(stageDir, "restore-user-bot.sqlite3"),
+		GoEnvStagePath:         filepath.Join(stageDir, "iranstock-watcher-go.env"),
+		ApplyScriptPath:        filepath.Join(stageDir, "apply-restore.sh"),
+		CreatedAt:              contents.manifest.CreatedAt,
+		AppVersion:             contents.manifest.AppVersion,
 		HasUserBotConfig: hasConfig,
 	}
 	if hasConfig {
@@ -96,7 +97,7 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 	files := map[string][]byte{
 		result.ManagerDBStagePath: managerData,
 		result.UserBotDBStagePath: userBotData,
-		result.GoEnvStagePath: goEnv,
+		result.GoEnvStagePath:     goEnv,
 	}
 	for target, data := range files {
 		if err := writeExclusive(target, data, 0o600); err != nil {
@@ -116,11 +117,11 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 		return RestoreResult{}, err
 	}
 	stageManifest := map[string]any{
-		"source_format": contents.manifest.Format,
-		"source_version": contents.manifest.Version,
-		"source_created_at": contents.manifest.CreatedAt,
-		"source_app_version": contents.manifest.AppVersion,
-		"source_contains": contents.manifest.Contains,
+		"source_format":        contents.manifest.Format,
+		"source_version":       contents.manifest.Version,
+		"source_created_at":    contents.manifest.CreatedAt,
+		"source_app_version":   contents.manifest.AppVersion,
+		"source_contains":      contents.manifest.Contains,
 		"has_user_bot_config": hasConfig,
 		"live_files_replaced": false,
 	}
@@ -189,16 +190,16 @@ func renderGoEnvironment(pythonEnv map[string]string, cfg Config) ([]byte, error
 	}
 	goAddr := net.JoinHostPort(host, pythonEnv["APP_PORT"])
 	values := map[string]string{
-		"HTTP_ADDR": goAddr,
-		"PANEL_PATH": pythonEnv["PANEL_PATH"],
-		"ADMIN_USER": pythonEnv["ADMIN_USER"],
-		"ADMIN_PASSWORD_HASH": pythonEnv["ADMIN_PASSWORD_HASH"],
-		"SESSION_SECRET": pythonEnv["SESSION_SECRET"],
-		"DATA_DIR": cfg.DataDir,
-		"DB_PATH": cfg.ManagerDBPath,
-		"USER_BOT_COMPAT_DB_PATH": cfg.UserBotDBPath,
+		"HTTP_ADDR":                   goAddr,
+		"PANEL_PATH":                  pythonEnv["PANEL_PATH"],
+		"ADMIN_USER":                  pythonEnv["ADMIN_USER"],
+		"ADMIN_PASSWORD_HASH":         pythonEnv["ADMIN_PASSWORD_HASH"],
+		"SESSION_SECRET":              pythonEnv["SESSION_SECRET"],
+		"DATA_DIR":                    cfg.DataDir,
+		"DB_PATH":                     cfg.ManagerDBPath,
+		"USER_BOT_COMPAT_DB_PATH":     cfg.UserBotDBPath,
 		"USER_BOT_COMPAT_CONFIG_PATH": cfg.UserBotConfigPath,
-		"TZ": pythonEnv["TZ"],
+		"TZ":                          pythonEnv["TZ"],
 	}
 	keys := []string{
 		"HTTP_ADDR", "PANEL_PATH", "ADMIN_USER", "ADMIN_PASSWORD_HASH",
@@ -447,22 +448,22 @@ func validateSQLiteBytes(data []byte, required []string, tempDir string) error {
 }
 
 var requiredColumns = map[string][]string{
-	"settings": {"key", "value"},
-	"watchlist": {"ins_code", "symbol", "name", "flow", "added_at"},
-	"state": {"key", "value"},
-	"messages": {"id", "source", "external_id", "symbol", "title", "body", "published_at", "url", "created_at"},
-	"deliveries": {"id", "message_id", "destination", "status", "attempts", "next_attempt", "last_error", "sent_at"},
-	"alert_outbox": {"id", "created_at", "event_key", "severity", "title", "detail", "status", "attempts", "next_attempt", "sent_at", "last_error"},
-	"user_bot_users": {"telegram_user_id", "chat_id", "username", "first_name", "access_state", "created_at", "last_seen_at"},
-	"user_bot_memberships": {"telegram_user_id", "channel_id", "member_status", "is_member", "checked_at", "valid_until"},
-	"user_bot_symbols": {"telegram_user_id", "ins_code", "symbol", "name", "flow", "added_at"},
+	"settings":                   {"key", "value"},
+	"watchlist":                  {"ins_code", "symbol", "name", "flow", "added_at"},
+	"state":                      {"key", "value"},
+	"messages":                   {"id", "source", "external_id", "symbol", "title", "body", "published_at", "url", "created_at"},
+	"deliveries":                 {"id", "message_id", "destination", "status", "attempts", "next_attempt", "last_error", "sent_at"},
+	"alert_outbox":               {"id", "created_at", "event_key", "severity", "title", "detail", "status", "attempts", "next_attempt", "sent_at", "last_error"},
+	"user_bot_users":             {"telegram_user_id", "chat_id", "username", "first_name", "access_state", "created_at", "last_seen_at"},
+	"user_bot_memberships":       {"telegram_user_id", "channel_id", "member_status", "is_member", "checked_at", "valid_until"},
+	"user_bot_symbols":           {"telegram_user_id", "ins_code", "symbol", "name", "flow", "added_at"},
 	"user_bot_symbol_candidates": {"telegram_user_id", "ins_code", "symbol", "name", "flow", "expires_at"},
-	"user_bot_user_state": {"telegram_user_id", "key", "value", "updated_at"},
-	"user_bot_updates": {"update_id", "processed_at"},
-	"user_bot_state": {"key", "value"},
-	"user_bot_messages": {"id", "source", "external_id", "ins_code", "symbol", "title", "body", "published_at", "url", "created_at"},
-	"user_bot_deliveries": {"id", "message_id", "telegram_user_id", "status", "attempts", "next_attempt", "last_error", "sent_at"},
-	"user_bot_logs": {"id", "timestamp", "level", "component", "event", "result", "correlation_id", "user_ref_masked", "details_json"},
+	"user_bot_user_state":        {"telegram_user_id", "key", "value", "updated_at"},
+	"user_bot_updates":           {"update_id", "processed_at"},
+	"user_bot_state":             {"key", "value"},
+	"user_bot_messages":          {"id", "source", "external_id", "ins_code", "symbol", "title", "body", "published_at", "url", "created_at"},
+	"user_bot_deliveries":        {"id", "message_id", "telegram_user_id", "status", "attempts", "next_attempt", "last_error", "sent_at"},
+	"user_bot_logs":              {"id", "timestamp", "level", "component", "event", "result", "correlation_id", "user_ref_masked", "details_json"},
 }
 
 func validateSQLite(path string, required []string) error {

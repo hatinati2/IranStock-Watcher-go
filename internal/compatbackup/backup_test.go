@@ -30,7 +30,7 @@ func TestGoExportUsesPythonFullBackupV1LayoutAndCanBeStagedAgain(t *testing.T) {
 	defer store.Close()
 	if err := store.SaveSettings(ctx, map[string]string{
 		"telegram_token": "123456:MARKET_BOT_TOKEN_SECRET",
-		"start_date": "1405/09/25",
+		"start_date":     "1405/09/25",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,12 +43,12 @@ func TestGoExportUsesPythonFullBackupV1LayoutAndCanBeStagedAgain(t *testing.T) {
 
 	cfg := testConfig(root, managerPath)
 	cfg.CurrentEnv = map[string]string{
-		"HTTP_ADDR": "0.0.0.0:8085",
-		"PANEL_PATH": "/iranstock",
-		"ADMIN_USER": "go-admin",
+		"HTTP_ADDR":           "0.0.0.0:8085",
+		"PANEL_PATH":          "/iranstock",
+		"ADMIN_USER":          "go-admin",
 		"ADMIN_PASSWORD_HASH": "pbkdf2:sha256:1000$c2FsdC1mb3ItdGVzdA$ea2a46a40bae1934b62177e39d7ed83612f46b20d01b0e4c4552fc0fee95455e",
-		"SESSION_SECRET": "0123456789abcdef0123456789abcdef",
-		"TZ": "Asia/Tehran",
+		"SESSION_SECRET":      "0123456789abcdef0123456789abcdef",
+		"TZ":                  "Asia/Tehran",
 	}
 	raw, err := CreatePythonCompatibleBackup(ctx, store, cfg)
 	if err != nil {
@@ -280,9 +280,9 @@ func buildPythonFullBackupFixture(t *testing.T, root string) []byte {
 		t.Fatal(err)
 	}
 	if err := store.SaveSettings(ctx, map[string]string{
-		"telegram_token": "123456:MANAGER_SECRET_TOKEN",
+		"telegram_token":             "123456:MANAGER_SECRET_TOKEN",
 		"telegram_tsetmc_channel_id": "@observer_secret",
-		"telegram_codal_channel_id": "@codal_secret",
+		"telegram_codal_channel_id":  "@codal_secret",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -379,15 +379,20 @@ func testConfig(root, managerDBPath string) Config {
 	dataDir := filepath.Dir(absManager)
 	return Config{
 		ManagerDBPath: absManager, DataDir: dataDir,
-		UserBotDBPath: filepath.Join(dataDir, "user-bot.sqlite3"),
+		UserBotDBPath:     filepath.Join(dataDir, "user-bot.sqlite3"),
 		UserBotConfigPath: filepath.Join(dataDir, "user-bot.env"),
-		GoEnvFile: filepath.Join(absRoot, "etc", "iranstock-watcher-go.env"),
-		RestoreRoot: filepath.Join(dataDir, "restore-staging"),
-		ServiceName: "iranstock-watcher-go", ServiceUser: "iranstock-go", ServiceGroup: "iranstock-go",
+		GoEnvFile:         filepath.Join(absRoot, "etc", "iranstock-watcher-go.env"),
+		RestoreRoot:       filepath.Join(dataDir, "restore-staging"),
+		ServiceName:       "iranstock-watcher-go",
+		ServiceUser:       "iranstock-go",
+		ServiceGroup:      "iranstock-go",
 		CurrentEnv: map[string]string{
-			"HTTP_ADDR": "0.0.0.0:8080", "PANEL_PATH": "/iranstock",
-			"ADMIN_USER": "go-admin", "ADMIN_PASSWORD_HASH": "pbkdf2:sha256:1000$c2FsdC1mb3ItdGVzdA$ea2a46a40bae1934b62177e39d7ed83612f46b20d01b0e4c4552fc0fee95455e",
-			"SESSION_SECRET": "0123456789abcdef0123456789abcdef", "TZ": "Asia/Tehran",
+			"HTTP_ADDR":           "0.0.0.0:8080",
+			"PANEL_PATH":          "/iranstock",
+			"ADMIN_USER":          "go-admin",
+			"ADMIN_PASSWORD_HASH": "pbkdf2:sha256:1000$c2FsdC1mb3ItdGVzdA$ea2a46a40bae1934b62177e39d7ed83612f46b20d01b0e4c4552fc0fee95455e",
+			"SESSION_SECRET":      "0123456789abcdef0123456789abcdef",
+			"TZ":                  "Asia/Tehran",
 		},
 	}
 }
