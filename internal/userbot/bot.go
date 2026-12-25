@@ -31,6 +31,7 @@ type Bot struct {
 	search       SymbolSearcher
 	messages     TSETMCMessageSource
 	stateChanges TSETMCStateSource
+	codalCollector *CodalCollector
 	logger       *slog.Logger
 }
 
@@ -44,6 +45,10 @@ func NewBot(config Config, store *Store, api *API, search SymbolSearcher, logger
 		config: config, store: store, api: api, search: search,
 		messages: messageSource, stateChanges: stateSource, logger: logger,
 	}
+}
+
+func (b *Bot) SetCodalCollector(collector *CodalCollector) {
+	b.codalCollector = collector
 }
 
 func (b *Bot) Prepare(ctx context.Context) (BotInfo, error) {
@@ -77,6 +82,13 @@ func (b *Bot) Run(ctx context.Context) {
 		go func() {
 			defer collectorWorkers.Done()
 			b.runTSETMCStateCollector(ctx)
+		}()
+	}
+	if b.codalCollector != nil {
+		collectorWorkers.Add(1)
+		go func() {
+			defer collectorWorkers.Done()
+			b.runCodalCollector(ctx)
 		}()
 	}
 	defer collectorWorkers.Wait()

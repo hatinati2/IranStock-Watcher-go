@@ -59,7 +59,10 @@ type brsAPIResponse struct {
 type BrsAPIClient struct {
 	baseURL string
 	http    *http.Client
-	mu      sync.Mutex
+}
+
+var brsAPIRequestGate struct {
+	sync.Mutex
 	lastEnd time.Time
 }
 
@@ -107,9 +110,9 @@ func (c *BrsAPIClient) FetchCodalPage(
 	}
 	endpoint.RawQuery = params.Encode()
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if remaining := BrsAPIMinRequestGap - time.Since(c.lastEnd); remaining > 0 {
+	brsAPIRequestGate.Lock()
+	defer brsAPIRequestGate.Unlock()
+	if remaining := BrsAPIMinRequestGap - time.Since(brsAPIRequestGate.lastEnd); remaining > 0 {
 		timer := time.NewTimer(remaining)
 		select {
 		case <-ctx.Done():
@@ -126,7 +129,7 @@ func (c *BrsAPIClient) FetchCodalPage(
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", defaultUserAgent)
 	resp, err := c.http.Do(req)
-	c.lastEnd = time.Now()
+	brsAPIRequestGate.lastEnd = time.Now()
 	if err != nil {
 		return BrsAPIPage{}, errors.New("ارتباط با BrsApi برقرار نشد.")
 	}

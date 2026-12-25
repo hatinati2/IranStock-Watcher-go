@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hatinati2/IranStock-Watcher-go/internal/apiproviders"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
@@ -216,6 +217,28 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	api := NewAPI(config.Token, httpClient, baseURL)
 	bot := NewBot(config, store, api, m.search, userBotLogger(config.LogLevel))
+	codalClient := marketdata.NewCodalClient(nil, "")
+	codalClient.SetMinRequestGap(4 * time.Second)
+	preparedSource, _ := m.search.(CodalPreparedSource)
+	brsAPIClient := marketdata.NewBrsAPIClient(nil, "")
+	settingsLoader := func(settingsCtx context.Context) (apiproviders.Settings, error) {
+		if m.panelStore == nil {
+			return apiproviders.FromValues(map[string]string{})
+		}
+		values, settingsErr := m.panelStore.Settings(settingsCtx)
+		if settingsErr != nil {
+			return apiproviders.Settings{}, settingsErr
+		}
+		return apiproviders.FromValues(values)
+	}
+	bot.SetCodalCollector(NewCodalCollector(
+		store,
+		codalClient,
+		preparedSource,
+		brsAPIClient,
+		settingsLoader,
+		userBotLogger(config.LogLevel),
+	))
 	prepareCtx, cancelPrepare := context.WithTimeout(ctx, 10*time.Second)
 	_, err = bot.Prepare(prepareCtx)
 	cancelPrepare()

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -33,9 +34,11 @@ const (
 var ErrRateLimited = errors.New("upstream rate limited the request")
 
 type HTTPError struct {
-	StatusCode int
-	RetryAfter string
-	Body       string
+	StatusCode       int
+	RetryAfter       string
+	RetryAfterHeader    string
+	RetryAfterHeaderSet bool
+	Body                string
 }
 
 func (e *HTTPError) Error() string {
@@ -103,7 +106,7 @@ type userBotSearchCacheEntry struct {
 func NewTSETMCClient(client *http.Client, baseURL string) *TSETMCClient {
 	useSearchCache := client == nil
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = &http.Client{Timeout: 20 * time.Second}
 	}
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = DefaultTSETMCBaseURL
@@ -610,9 +613,19 @@ func (c *TSETMCClient) CodalByInsCode(ctx context.Context, top int, instrumentCo
 	if top < 1 || top > 100 {
 		return nil, errors.New("Codal item limit must be between 1 and 100")
 	}
+	if err := c.waitUserBotRequestSlot(ctx); err != nil {
+		return nil, err
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	endpoint := c.baseURL + "/Codal/GetPreparedDataByInsCode/" + strconv.Itoa(top) + "/" + instrumentCode
 	var payload codalPreparedResponse
-	if err := getJSON(ctx, c.http, endpoint, &payload); err != nil {
+	if err := getJSONWithHeaders(requestCtx, c.http, endpoint, &payload, map[string]string{
+		"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+		"Accept": "application/json,text/plain,*/*",
+		"Referer": "https://tsetmc.ir/",
+		"Origin": "https://tsetmc.ir",
+	}); err != nil {
 		return nil, fmt.Errorf("TSETMC Codal filings for %s: %w", instrumentCode, err)
 	}
 	for i := range payload.Items {
@@ -774,13 +787,7 @@ func (c *CodalClient) SearchFilingsRange(
 	c.lastRequest = time.Now()
 
 	var result CodalSearchResult
-	if err := getJSONWithHeaders(ctx, c.http, endpoint.String(), &result, map[string]string{
-		"User-Agent":      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
-		"Accept":          "application/json, text/plain, */*",
-		"Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
-		"Referer":         "https://www.codal.ir/",
-		"Origin":          "https://www.codal.ir",
-	}); err != nil {
+	if err := getCodalSearchResult(ctx, c.http, endpoint.String(), &result); err != nil {
 		var upstream *HTTPError
 		if errors.As(err, &upstream) && upstream.StatusCode == http.StatusTooManyRequests {
 			retrySeconds := codalRetryAfterSeconds(upstream.RetryAfter)
@@ -844,7 +851,13 @@ func getJSONWithHeaders(ctx context.Context, client *http.Client, endpoint strin
 		if len(detail) > 512 {
 			detail = detail[:512]
 		}
-		return &HTTPError{StatusCode: resp.StatusCode, RetryAfter: resp.Header.Get("Retry-After"), Body: detail}
+		return &HTTPError{
+			StatusCode: resp.StatusCode,
+			RetryAfter: resp.Header.Get("Retry-After"),
+			RetryAfterHeader: resp.Header.Get("Retry-After"),
+			RetryAfterHeaderSet: true,
+			Body: detail,
+		}
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return errors.New("upstream returned an empty response")
@@ -865,4 +878,132 @@ func NormalizePersian(value string) string {
 		"\u200c", "", "\u200f", "", "\u200e", "",
 	)
 	return strings.ToLower(strings.TrimSpace(replacer.Replace(value)))
+}
+
+
+type codalXMLNode struct {
+	XMLName  xml.Name
+	Text     string          `xml:",chardata"`
+	Children []codalXMLNode `xml:",any"`
+}
+
+func getCodalSearchResult(ctx context.Context, client *http.Client, endpoint string, destination *CodalSearchResult) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fmt.Errorf("create Codal request: %w", err)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
+	req.Header.Set("Referer", "https://www.codal.ir/")
+	req.Header.Set("Origin", "https://www.codal.ir")
+	response, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("send Codal request: %w", err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if err != nil {
+		return fmt.Errorf("read Codal response: %w", err)
+	}
+	if len(body) > maxResponseBytes {
+		return fmt.Errorf("Codal response exceeds %d bytes", maxResponseBytes)
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		detail := strings.TrimSpace(string(body))
+		if len(detail) > 512 {
+			detail = detail[:512]
+		}
+		return &HTTPError{
+			StatusCode: response.StatusCode,
+			RetryAfter: response.Header.Get("Retry-After"),
+			RetryAfterHeader: response.Header.Get("Retry-After"),
+			RetryAfterHeaderSet: true,
+			Body: detail,
+		}
+	}
+	if err := json.Unmarshal(body, destination); err == nil {
+		return nil
+	}
+	if err := parseCodalXMLResponse(body, destination); err == nil {
+		return nil
+	}
+	return errors.New("Codal response is neither valid JSON nor supported XML")
+}
+
+func parseCodalXMLResponse(body []byte, destination *CodalSearchResult) error {
+	var root codalXMLNode
+	if err := xml.Unmarshal(body, &root); err != nil {
+		return err
+	}
+	var totalText string
+	letters := make([]CodalLetter, 0)
+	var visit func(codalXMLNode)
+	visit = func(node codalXMLNode) {
+		name := strings.ToLower(strings.TrimSpace(node.XMLName.Local))
+		switch name {
+		case "total":
+			if totalText == "" {
+				totalText = strings.TrimSpace(node.Text)
+			}
+		case "codalletterheaderdto":
+			letter := CodalLetter{}
+			for _, child := range node.Children {
+				value := strings.TrimSpace(child.Text)
+				switch strings.ToLower(strings.TrimSpace(child.XMLName.Local)) {
+				case "tracingno":
+					letter.TracingNo = StringValue(value)
+				case "symbol":
+					letter.Symbol = value
+				case "companyname":
+					letter.CompanyName = value
+				case "title":
+					letter.Title = value
+				case "lettercode":
+					letter.LetterCode = value
+				case "publishdatetime":
+					letter.PublishDate = value
+				case "sentdatetime":
+					letter.SentDate = value
+				case "publishdatetime_gregorian":
+					letter.PublishDateTimeGregorian = StringValue(value)
+				case "sentdatetime_gregorian":
+					letter.SentDateTimeGregorian = StringValue(value)
+				case "published":
+					letter.Published = StringValue(value)
+				case "sent":
+					letter.Sent = StringValue(value)
+				case "url":
+					letter.URL = value
+				case "pdfurl":
+					letter.PDFURL = value
+				case "excelurl":
+					letter.ExcelURL = value
+				case "attachmenturl":
+					letter.AttachmentURL = value
+				}
+			}
+			letters = append(letters, letter)
+			return
+		}
+		for _, child := range node.Children {
+			visit(child)
+		}
+	}
+	visit(root)
+	normalizedTotal := strings.ReplaceAll(strings.ReplaceAll(NormalizePersian(totalText), ",", ""), "٬", "")
+	total := 0
+	if normalizedTotal != "" {
+		parsed, err := strconv.Atoi(normalizedTotal)
+		if err != nil || parsed < 0 {
+			return errors.New("Codal XML total count is invalid")
+		}
+		total = parsed
+	}
+	if totalText == "" && len(letters) == 0 {
+		return errors.New("Codal XML response does not contain a total or report entries")
+	}
+	destination.Total = total
+	destination.Letters = letters
+	return nil
 }

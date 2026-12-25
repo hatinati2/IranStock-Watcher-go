@@ -456,3 +456,63 @@ func TestInstrumentStateTopRejectsInvalidLimitsAndNonArray(t *testing.T) {
 		t.Fatal("null state feed should be rejected")
 	}
 }
+
+
+func TestTSETMCCodalPreparedFeedsUseSharedUserBotGateAndHeaders(t *testing.T) {
+	var paths []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.Header.Get("Referer") != "https://tsetmc.ir/" || r.Header.Get("Origin") != "https://tsetmc.ir" {
+			t.Fatalf("TSETMC Codal headers missing: referer=%q origin=%q", r.Header.Get("Referer"), r.Header.Get("Origin"))
+		}
+		_, _ = fmt.Fprint(w, `{"preparedData":[{"id":"100","symbol":"فولاد","name":"شرکت آزمایشی","title":"گزارش"}]}`)
+	}))
+	defer upstream.Close()
+
+	client := NewTSETMCClient(upstream.Client(), upstream.URL)
+	bySymbol, err := client.CodalByInsCode(context.Background(), 20, "123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	global, err := client.CodalPreparedGlobal(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bySymbol) != 1 || len(global) != 1 || len(paths) != 2 {
+		t.Fatalf("unexpected prepared feed results: bySymbol=%d global=%d paths=%v", len(bySymbol), len(global), paths)
+	}
+	if paths[0] != "/Codal/GetPreparedDataByInsCode/20/123456789" || paths[1] != "/Codal/GetPreparedData/100" {
+		t.Fatalf("unexpected prepared endpoints: %v", paths)
+	}
+}
+
+
+func TestCodalClientFallsBackToXMLSearchResponse(t *testing.T) {
+	requests := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Query().Get("Symbol") != "فولاد" || r.URL.Query().Get("PageNumber") != "2" {
+			t.Fatalf("unexpected Codal query: %v", r.URL.Query())
+		}
+		if r.Header.Get("Origin") != "https://www.codal.ir" {
+			t.Fatalf("missing Codal Origin header: %q", r.Header.Get("Origin"))
+		}
+		_, _ = fmt.Fprint(w, `<CodalSearchResult><Total>21</Total><CodalLetters><CodalLetterHeaderDto><TracingNo>99001</TracingNo><Symbol>فولاد</Symbol><CompanyName>شرکت آزمایشی</CompanyName><Title>گزارش XML</Title><PublishDateTime>2026/12/25 10:11:12</PublishDateTime><SentDateTime>2026/12/25 10:11:13</SentDateTime><Url>https://www.codal.ir/report/99001</Url></CodalLetterHeaderDto></CodalLetters></CodalSearchResult>`)
+	}))
+	defer upstream.Close()
+
+	client := NewCodalClient(upstream.Client(), upstream.URL)
+	client.SetMinRequestGap(0)
+	result, err := client.SearchFilingsRange(context.Background(), "فولاد", 2, "1300/01/01", "1405/10/04")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != 1 || result.Total != 21 || result.Page != 2 || len(result.Letters) != 1 {
+		t.Fatalf("unexpected XML fallback result: requests=%d result=%#v", requests, result)
+	}
+	letter := result.Letters[0]
+	if letter.TracingNo != "99001" || letter.Symbol != "فولاد" || letter.Title != "گزارش XML" ||
+		letter.PublishDate != "2026/12/25 10:11:12" || letter.URL != "https://www.codal.ir/report/99001" {
+		t.Fatalf("XML letter decode mismatch: %#v", letter)
+	}
+}
