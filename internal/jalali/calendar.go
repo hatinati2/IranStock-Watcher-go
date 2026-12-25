@@ -161,7 +161,6 @@ func ParsePublishedDate(value string) (time.Time, bool) {
 	return date, true
 }
 
-
 var codalDateTimePattern = regexp.MustCompile(`(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?`)
 
 // FormatCodalDateTime mirrors the Python manager's codal_datetime_text:

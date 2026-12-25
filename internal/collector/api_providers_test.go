@@ -83,7 +83,8 @@ func TestCodalProviderFallsBackFromPerSymbolToGlobalPreparedFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(messages) != 1 || messages[0].ExternalID != "12345678901234567:90001" ||
-		messages[0].Title != "گزارش آمادهٔ عمومی" {
+		messages[0].Title != "گزارش آمادهٔ عمومی" ||
+		messages[0].PublishedAt != "۱۴۰۵/۱۰/۰۴ ۰۹:۳۰:۰۰" {
 		t.Fatalf("unexpected messages after provider fallback: %#v", messages)
 	}
 }
@@ -157,7 +158,8 @@ func TestBrsAPICodalProviderImportsWatchlistReportsAndStoresNoSecretInState(t *t
 		t.Fatal(err)
 	}
 	if len(messages) != 1 || messages[0].Title != "اطلاعیه از BrsApi" ||
-		messages[0].ExternalID != "12345678901234567:77001" {
+		messages[0].ExternalID != "12345678901234567:77001" ||
+		messages[0].PublishedAt != "۱۴۰۵/۰۹/۲۵ ۱۲:۳۰:۰۰" {
 		t.Fatalf("unexpected BrsApi market messages: %#v", messages)
 	}
 	var attempts []map[string]string
@@ -301,3 +303,44 @@ func TestCodalSearchProviderUsesPythonGlobalBackfillBudget(t *testing.T) {
 		t.Fatalf("Codal published_at = %q, want Python-compatible Jalali date/time", messages[0].PublishedAt)
 	}
 }
+
+func TestCodalLetterPublishedAtUsesPythonFieldFallbackOrder(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		want    string
+	}{
+		{
+			name: "primary publish date takes precedence",
+			payload: `{"PublishDateTime":"2026-12-25","SentDateTime":"2026-12-24","publishDateTime_Gregorian":"2026-12-23"}`,
+			want: "2026-12-25",
+		},
+		{
+			name: "sent date is used when publish date is empty",
+			payload: `{"PublishDateTime":"","SentDateTime":"1405/09/04"}`,
+			want: "1405/09/04",
+		},
+		{
+			name: "Gregorian alias is used when primary fields are absent",
+			payload: `{"publishDateTime_Gregorian":"2026-12-25T09:30:00","sentDateTime_Gregorian":"2026-12-24"}`,
+			want: "2026-12-25T09:30:00",
+		},
+		{
+			name: "numeric legacy published field is decoded",
+			payload: `{"published":20261225}`,
+			want: "20261225",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var letter marketdata.CodalLetter
+			if err := json.Unmarshal([]byte(test.payload), &letter); err != nil {
+				t.Fatal(err)
+			}
+			if got := codalLetterPublishedAt(letter); got != test.want {
+				t.Fatalf("codalLetterPublishedAt() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+

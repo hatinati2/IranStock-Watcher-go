@@ -743,7 +743,6 @@ func (c *Collector) saveDirectCodalCandidates(
 	return inserted, nil
 }
 
-
 func codalLetterPublishedAt(letter marketdata.CodalLetter) string {
 	return firstNonEmpty(
 		strings.TrimSpace(letter.PublishDate),
