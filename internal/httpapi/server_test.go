@@ -175,7 +175,7 @@ func TestLoginDashboardAndLogout(t *testing.T) {
 		"username": {"admin"},
 		"password": {"correct password"},
 	}
-	post := httptest.NewRequest(http.MethodPost, "/panel/login", strings.NewReader(form.Encode()))
+	post := httptest.NewRequest(http.MethodPost, loginURL, strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(initialCookie)
 	postResponse := httptest.NewRecorder()
@@ -276,7 +276,8 @@ func TestLoginRateLimit(t *testing.T) {
 func loginAsAdmin(t *testing.T, server *Server) *http.Cookie {
 	t.Helper()
 
-	get := httptest.NewRequest(http.MethodGet, "/panel/login", nil)
+	loginURL := server.basePath + "/login"
+	get := httptest.NewRequest(http.MethodGet, loginURL, nil)
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, get)
 
