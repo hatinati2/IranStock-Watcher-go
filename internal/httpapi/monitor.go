@@ -95,9 +95,9 @@ func (s *Server) apiStatusGET(w http.ResponseWriter, r *http.Request) {
 	payload := dashboardStatusResponse{
 		Pending: pending, Messages: len(messages),
 		TSETMCLastOK: formatStatusTime(status.TSETMC.LastSuccessAt),
-		CodalLastOK: formatStatusTime(status.Codal.LastSuccessAt),
-		TSETMCError: status.TSETMC.LastError,
-		CodalError: status.Codal.LastError,
+		CodalLastOK:  formatStatusTime(status.Codal.LastSuccessAt),
+		TSETMCError:  status.TSETMC.LastError,
+		CodalError:   status.Codal.LastError,
 	}
 	if s.monitor != nil {
 		payload.Running = s.monitor.Running()
@@ -209,4 +209,4 @@ const dashboardScript = `(() => {
   refreshMessages();
   window.setInterval(refreshStatus, 5000);
   window.setInterval(refreshMessages, 10000);
-})();`;
+})()`;

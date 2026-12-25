@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hatinati2/IranStock-Watcher-go/internal/collector"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/marketdata"
 	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
@@ -663,7 +662,6 @@ func TestMarketDataPagesRequireAuthentication(t *testing.T) {
 		}
 	}
 }
-
 
 func TestDashboardMonitorStartStopPersistsState(t *testing.T) {
 	server := newTestServer(t, "/panel")
