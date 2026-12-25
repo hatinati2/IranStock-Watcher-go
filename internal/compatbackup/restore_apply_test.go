@@ -10,13 +10,13 @@ import (
 )
 
 type restoreScriptFixture struct {
-	root string
+	root       string
 	scriptPath string
-	logPath string
+	logPath    string
 	markerPath string
-	cfg Config
-	live map[string]string
-	staged map[string]string
+	cfg        Config
+	live       map[string]string
+	staged     map[string]string
 }
 
 func newRestoreScriptFixture(t *testing.T, withConfig bool) *restoreScriptFixture {
@@ -31,22 +31,22 @@ func newRestoreScriptFixture(t *testing.T, withConfig bool) *restoreScriptFixtur
 		}
 	}
 	cfg := Config{
-		ManagerDBPath: filepath.Join(dataDir, "iranstock.sqlite3"),
-		UserBotDBPath: filepath.Join(dataDir, "user-bot.sqlite3"),
+		ManagerDBPath:     filepath.Join(dataDir, "iranstock.sqlite3"),
+		UserBotDBPath:     filepath.Join(dataDir, "user-bot.sqlite3"),
 		UserBotConfigPath: filepath.Join(dataDir, "user-bot.env"),
-		GoEnvFile: filepath.Join(envDir, "iranstock-watcher-go"),
-		ServiceName: "iranstock-restore-test.service",
-		ServiceUser: strconv.Itoa(os.Getuid()),
-		ServiceGroup: strconv.Itoa(os.Getgid()),
+		GoEnvFile:         filepath.Join(envDir, "iranstock-watcher-go"),
+		ServiceName:       "iranstock-restore-test.service",
+		ServiceUser:       strconv.Itoa(os.Getuid()),
+		ServiceGroup:      strconv.Itoa(os.Getgid()),
 	}
 	live := map[string]string{
-		cfg.ManagerDBPath: "old-manager-db",
+		cfg.ManagerDBPath:          "old-manager-db",
 		cfg.ManagerDBPath + "-wal": "old-manager-wal",
 		cfg.ManagerDBPath + "-shm": "old-manager-shm",
-		cfg.UserBotDBPath: "old-user-bot-db",
+		cfg.UserBotDBPath:          "old-user-bot-db",
 		cfg.UserBotDBPath + "-wal": "old-user-bot-wal",
 		cfg.UserBotDBPath + "-shm": "old-user-bot-shm",
-		cfg.GoEnvFile: "old-go-environment",
+		cfg.GoEnvFile:              "old-go-environment",
 	}
 	if withConfig {
 		live[cfg.UserBotConfigPath] = "old-user-bot-config"
@@ -57,9 +57,9 @@ func newRestoreScriptFixture(t *testing.T, withConfig bool) *restoreScriptFixtur
 		}
 	}
 	staged := map[string]string{
-		filepath.Join(stage, "restore-manager.sqlite3"): "new-manager-db",
+		filepath.Join(stage, "restore-manager.sqlite3"):  "new-manager-db",
 		filepath.Join(stage, "restore-user-bot.sqlite3"): "new-user-bot-db",
-		filepath.Join(stage, "restore-user-bot.env"): "new-user-bot-config",
+		filepath.Join(stage, "restore-user-bot.env"):     "new-user-bot-config",
 		filepath.Join(stage, "iranstock-watcher-go.env"): "new-go-environment",
 	}
 	for path, value := range staged {
@@ -68,11 +68,11 @@ func newRestoreScriptFixture(t *testing.T, withConfig bool) *restoreScriptFixtur
 		}
 	}
 	result := RestoreResult{
-		StageDir: stage,
-		ManagerDBStagePath: filepath.Join(stage, "restore-manager.sqlite3"),
-		UserBotDBStagePath: filepath.Join(stage, "restore-user-bot.sqlite3"),
+		StageDir:               stage,
+		ManagerDBStagePath:     filepath.Join(stage, "restore-manager.sqlite3"),
+		UserBotDBStagePath:     filepath.Join(stage, "restore-user-bot.sqlite3"),
 		UserBotConfigStagePath: filepath.Join(stage, "restore-user-bot.env"),
-		GoEnvStagePath: filepath.Join(stage, "iranstock-watcher-go.env"),
+		GoEnvStagePath:         filepath.Join(stage, "iranstock-watcher-go.env"),
 	}
 	scriptPath := filepath.Join(root, "apply-restore.sh")
 	if err := os.WriteFile(scriptPath, []byte(renderApplyScript(result, cfg)), 0o700); err != nil {
@@ -82,10 +82,10 @@ func newRestoreScriptFixture(t *testing.T, withConfig bool) *restoreScriptFixtur
 		t.Fatalf("generated restore script has invalid Bash syntax: %v: %s", err, output)
 	}
 	return &restoreScriptFixture{
-		root: root, scriptPath: scriptPath,
-		logPath: filepath.Join(root, "systemctl.log"),
+		root:       root, scriptPath: scriptPath,
+		logPath:    filepath.Join(root, "systemctl.log"),
 		markerPath: filepath.Join(root, "first-start-failed"),
-		cfg: cfg, live: live, staged: staged,
+		cfg:        cfg, live: live, staged: staged,
 	}
 }
 
