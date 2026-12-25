@@ -34,11 +34,11 @@ type backupPageData struct {
 }
 
 type restorePlanView struct {
-	SourceCreatedAt  string `json:"source_created_at"`
-	SourceAppVersion string `json:"source_app_version"`
-	SourceContains   map[string]bool `json:"source_contains"`
-	HasUserBotConfig bool `json:"has_user_bot_config"`
-	LiveFilesReplaced bool `json:"live_files_replaced"`
+	SourceCreatedAt   string          `json:"source_created_at"`
+	SourceAppVersion  string          `json:"source_app_version"`
+	SourceContains    map[string]bool `json:"source_contains"`
+	HasUserBotConfig  bool            `json:"has_user_bot_config"`
+	LiveFilesReplaced bool            `json:"live_files_replaced"`
 }
 
 var backupPage = template.Must(template.New("backup").Parse(`<!doctype html>

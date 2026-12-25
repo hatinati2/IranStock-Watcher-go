@@ -80,14 +80,14 @@ func StagePythonBackup(ctx context.Context, raw []byte, cfg Config) (RestoreResu
 
 	result := RestoreResult{
 		StageID: filepath.Base(stageDir), StageDir: stageDir,
-		ManagerDBStagePath: filepath.Join(stageDir, "restore-manager.sqlite3"),
+		ManagerDBStagePath:     filepath.Join(stageDir, "restore-manager.sqlite3"),
 		UserBotDBStagePath:     filepath.Join(stageDir, "restore-user-bot.sqlite3"),
 		UserBotConfigStagePath: filepath.Join(stageDir, "restore-user-bot.env"),
 		GoEnvStagePath:         filepath.Join(stageDir, "iranstock-watcher-go.env"),
 		ApplyScriptPath:        filepath.Join(stageDir, "apply-restore.sh"),
-		CreatedAt:          contents.manifest.CreatedAt,
-		AppVersion:         contents.manifest.AppVersion,
-		HasUserBotConfig:   hasConfig,
+		CreatedAt:              contents.manifest.CreatedAt,
+		AppVersion:             contents.manifest.AppVersion,
+		HasUserBotConfig:       hasConfig,
 	}
 	cleanup := func() { _ = os.RemoveAll(stageDir) }
 	files := map[string][]byte{

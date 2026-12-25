@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"path/filepath"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -143,7 +143,6 @@ func TestGoExportUsesPythonFullBackupV1LayoutAndPythonReaderAcceptsIt(t *testing
 		t.Fatalf("offline apply script missing stop/rollback/config installation: %s", script)
 	}
 }
-
 
 func TestPythonFullBackupCanBeImportedIntoGoAndPreservesDormantUserBotData(t *testing.T) {
 	ctx := context.Background()
@@ -320,7 +319,7 @@ func TestPythonFullBackupCanBeImportedIntoGoAndPreservesDormantUserBotData(t *te
 	}
 	for target, data := range map[string][]byte{
 		roundTripManagerPath: managerSnapshot,
-		roundTripUserPath: userSnapshot,
+		roundTripUserPath:   userSnapshot,
 		roundTripConfigPath: configForRoundTrip,
 	} {
 		if err := os.WriteFile(target, data, 0o600); err != nil {
@@ -547,15 +546,15 @@ func buildPythonFullBackupFixture(t *testing.T, root string) []byte {
 		t.Fatal(err)
 	}
 	environment := map[string]string{
-		"APP_PORT": "8085",
-		"PANEL_PATH": "private-panel-path",
-		"ADMIN_USER": "secret-admin",
+		"APP_PORT":            "8085",
+		"PANEL_PATH":          "private-panel-path",
+		"ADMIN_USER":          "secret-admin",
 		"ADMIN_PASSWORD_HASH": passwordHash,
-		"SESSION_SECRET": "secret-session-value",
-		"DATA_DIR": "/old/server/data",
-		"DB_PATH": managerPath,
-		"TZ": "Asia/Tehran",
-		"USER_BOT_DB_PATH": userPath,
+		"SESSION_SECRET":      "secret-session-value",
+		"DATA_DIR":            "/old/server/data",
+		"DB_PATH":             managerPath,
+		"TZ":                  "Asia/Tehran",
+		"USER_BOT_DB_PATH":    userPath,
 	}
 	envBytes, err := json.Marshal(environment)
 	if err != nil {
@@ -601,7 +600,6 @@ func runPythonReference(t *testing.T, script string, args ...string) []byte {
 	}
 	return output
 }
-
 
 func testConfig(root, managerDBPath string) Config {
 	absRoot, _ := filepath.Abs(root)
