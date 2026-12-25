@@ -1279,7 +1279,7 @@ func codalExternalID(report codalReport) string {
 	return hex.EncodeToString(sum[:])
 }
 
-var codalDateTimePatternUserBot = regexp.MustCompile("(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?")
+var codalDateTimePatternUserBot = regexp.MustCompile(`(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?`)
 
 func codalRawDate(report codalReport) string {
 	for _, value := range []string{
