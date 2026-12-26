@@ -17,6 +17,29 @@ import (
 
 const testAlertBotToken = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"
 
+type fakeUserBotMonitor struct {
+	status UserBotStatus
+	logs []UserBotLog
+	available bool
+}
+
+func (f *fakeUserBotMonitor) Status(context.Context) (UserBotStatus, error) {
+	return f.status, nil
+}
+
+func (f *fakeUserBotMonitor) LogsAfter(_ context.Context, afterID int64, limit int) (UserBotLogBatch, error) {
+	batch := UserBotLogBatch{Available: f.available}
+	for _, item := range f.logs {
+		if item.ID > batch.LatestID {
+			batch.LatestID = item.ID
+		}
+		if limit > 0 && item.ID > afterID && len(batch.Logs) < limit {
+			batch.Logs = append(batch.Logs, item)
+		}
+	}
+	return batch, nil
+}
+
 func TestReportAppliesCooldownAndQueuesRecovery(t *testing.T) {
 	ctx := context.Background()
 	store := openAlertStore(t)
@@ -289,5 +312,106 @@ func TestResolveMigratesPreviousGoAlertStateKey(t *testing.T) {
 	}
 	if saved["active"] != false {
 		t.Fatalf("legacy state did not transition to recovered: %#v", saved)
+	}
+}
+
+func TestUserBotLogMonitorBaselinesHistoryAndReportsOnlyNewErrors(t *testing.T) {
+	ctx := context.Background()
+	store := openAlertStore(t)
+	if err := store.SaveSettings(ctx, map[string]string{
+		"alerts_enabled": "1", "alerts_telegram_token": testAlertBotToken, "alerts_telegram_chat_id": "@ops_alerts",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	monitor := &fakeUserBotMonitor{available: true, logs: []UserBotLog{
+		{ID: 1, Level: "ERROR", Component: "collector", Event: "old failure"},
+		{ID: 2, Level: "INFO", Component: "bot", Event: "started"},
+	}}
+	service := New(store, nil, nil)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	service.SetUserBotMonitor(UserBotMonitor{Status: monitor.Status, LogsAfter: monitor.LogsAfter})
+
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var cursor int64
+	if found, err := store.GetState(ctx, userBotLogCursorKey, &cursor); err != nil || !found || cursor != 2 {
+		t.Fatalf("historical log baseline cursor=%d found=%v err=%v", cursor, found, err)
+	}
+	items, err := store.Alerts(ctx, 10)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("historical errors must not be replayed as alerts: %#v err=%v", items, err)
+	}
+
+	monitor.logs = append(monitor.logs,
+		UserBotLog{ID: 3, Level: "INFO", Component: "bot", Event: "poll started"},
+		UserBotLog{ID: 4, Level: "WARNING", Component: "bot", Event: "slow request"},
+		UserBotLog{ID: 5, Level: "ERROR", Component: "codal", Event: "poll failed", Result: "failed", UserRefMasked: "***1234", Details: `{"reason":"timeout"}`},
+		UserBotLog{ID: 6, Level: "CRITICAL", Component: "delivery", Event: "worker failed", Result: "failed"},
+	)
+	now = now.Add(16 * time.Second)
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items, err = store.Alerts(ctx, 10)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("only new ERROR/CRITICAL rows should enqueue alerts: %#v err=%v", items, err)
+	}
+	seen := map[string]string{}
+	for _, item := range items {
+		seen[item.EventKey] = item.Severity
+	}
+	if seen["userbot.codal.poll failed"] != "ERROR" || seen["userbot.delivery.worker failed"] != "CRITICAL" {
+		t.Fatalf("unexpected user-bot alert events: %#v", seen)
+	}
+	if found, err := store.GetState(ctx, userBotLogCursorKey, &cursor); err != nil || !found || cursor != 6 {
+		t.Fatalf("incremental log cursor=%d found=%v err=%v", cursor, found, err)
+	}
+}
+
+func TestUserBotServiceHealthAlertsAfterGraceAndResolvesOnRecovery(t *testing.T) {
+	ctx := context.Background()
+	store := openAlertStore(t)
+	if err := store.SaveSettings(ctx, map[string]string{
+		"alerts_enabled": "1", "alerts_telegram_token": testAlertBotToken, "alerts_telegram_chat_id": "@ops_alerts",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	monitor := &fakeUserBotMonitor{available: true, status: UserBotStatus{Active: true, Enabled: true}}
+	service := New(store, nil, nil)
+	now := time.Date(2026, 12, 26, 13, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	service.SetUserBotMonitor(UserBotMonitor{Status: monitor.Status, LogsAfter: monitor.LogsAfter})
+
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	monitor.status.Active = false
+	now = now.Add(31 * time.Second)
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.Alerts(ctx, 10)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("service failure alerted before grace period: %#v err=%v", items, err)
+	}
+	now = now.Add(91 * time.Second)
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items, err = store.Alerts(ctx, 10)
+	if err != nil || len(items) != 1 || items[0].EventKey != "userbot.service" || items[0].Severity != "CRITICAL" {
+		t.Fatalf("expected critical service-down alert after grace: %#v err=%v", items, err)
+	}
+
+	monitor.status.Active = true
+	now = now.Add(31 * time.Second)
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items, err = store.Alerts(ctx, 10)
+	if err != nil || len(items) != 2 || items[0].Severity != "RECOVERY" {
+		t.Fatalf("service recovery alert missing: %#v err=%v", items, err)
 	}
 }
