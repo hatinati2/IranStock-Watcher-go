@@ -110,7 +110,7 @@ func TestRestoreMembersBackupMergesAndResetsOnlyImportedUsers(t *testing.T) {
 	if _, err := store.AddSymbol(ctx, 10101, Symbol{InsCode: "old-extra", Symbol: "نماد اضافی", Name: "قدیمی"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RecordMembership(ctx, 10101, "@old_channel", "member", true, time.Now().Add(time.Hour).Unix(), 0); err != nil {
+	if err := store.RecordMembership(ctx, 10101, "@old_channel", "member", true, float64(time.Now().Add(time.Hour).Unix()), 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetUserState(ctx, 10101, "pending_action", "search_symbol"); err != nil {
