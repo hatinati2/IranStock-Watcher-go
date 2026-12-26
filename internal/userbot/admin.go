@@ -281,16 +281,22 @@ func (s *Store) WriteStructuredLog(ctx context.Context, item StructuredLog) erro
 		return fmt.Errorf("begin user-bot structured log write: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
+	insertResult, err := tx.ExecContext(ctx,
 		"INSERT INTO user_bot_logs(timestamp,level,component,event,result,correlation_id,user_ref_masked,details_json) VALUES(?,?,?,?,?,?,?,?)",
 		item.Timestamp.UTC().Format(time.RFC3339Nano), item.Level, truncateUserValue(item.Component, 120), truncateUserValue(item.Event, 200),
-		truncateUserValue(item.Result, 80), truncateUserValue(item.CorrelationID, 160), maskUserBotID(item.UserID), truncateUserValue(string(raw), 4000)); err != nil {
+		truncateUserValue(item.Result, 80), truncateUserValue(item.CorrelationID, 160), maskUserBotID(item.UserID), truncateUserValue(string(raw), 4000))
+	if err != nil {
 		return fmt.Errorf("write user-bot structured log: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx,
-		"DELETE FROM user_bot_logs WHERE id < (SELECT id FROM user_bot_logs ORDER BY id DESC LIMIT 1 OFFSET ?)",
-		maxUserBotLogEntries-1); err != nil {
-		return fmt.Errorf("prune old user-bot structured logs: %w", err)
+	lastID, err := insertResult.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("read latest user-bot structured log ID: %w", err)
+	}
+	cutoff := lastID - maxUserBotLogEntries
+	if cutoff > 0 {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM user_bot_logs WHERE id <= ?", cutoff); err != nil {
+			return fmt.Errorf("prune old user-bot structured logs: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit user-bot structured log: %w", err)
