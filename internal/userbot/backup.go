@@ -67,7 +67,7 @@ type backupPayload struct {
 }
 
 func (s *Store) ExportMembersBackup(ctx context.Context, now time.Time) ([]byte, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("begin user-bot backup snapshot: %w", err)
 	}
