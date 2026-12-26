@@ -20,6 +20,7 @@ import (
 type Status struct {
 	Active    bool
 	Enabled   bool
+	Expected  bool
 	Ready     bool
 	Config    PublicConfig
 	LastError string
@@ -37,6 +38,7 @@ type Manager struct {
 	cancel          context.CancelFunc
 	done            chan struct{}
 	active          bool
+	expectedRunning bool
 	starting        bool
 	lastError       string
 }
@@ -166,7 +168,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 
 	m.mu.Lock()
+	m.expectedRunning = true
 	if m.active {
+		m.expectedRunning = true
 		m.mu.Unlock()
 		return nil
 	}
@@ -263,6 +267,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.cancel = cancel
 	m.done = done
 	m.active = true
+	m.expectedRunning = true
 	m.lastError = ""
 	m.mu.Unlock()
 
@@ -285,6 +290,7 @@ func (m *Manager) Start(ctx context.Context) error {
 
 func (m *Manager) Stop() {
 	m.mu.Lock()
+	m.expectedRunning = false
 	cancel := m.cancel
 	done := m.done
 	m.mu.Unlock()
@@ -370,6 +376,7 @@ func (m *Manager) Status(ctx context.Context) Status {
 	enabled, enabledErr := m.Enabled(ctx)
 	m.mu.Lock()
 	active := m.active
+	expected := m.expectedRunning
 	lastError := m.lastError
 	m.mu.Unlock()
 	if configErr != nil {
@@ -379,7 +386,7 @@ func (m *Manager) Status(ctx context.Context) Status {
 		lastError = "خواندن وضعیت شروع خودکار ربات ناموفق است."
 	}
 	return Status{
-		Active: active, Enabled: enabled, Ready: configErr == nil && public.Ready,
+		Active: active, Enabled: enabled, Expected: expected, Ready: configErr == nil && public.Ready,
 		Config: public, LastError: lastError,
 	}
 }

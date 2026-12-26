@@ -108,12 +108,18 @@ func TestManagerStartStopUsesIndependentDatabaseAndAutostartState(t *testing.T) 
 	if !manager.Status(context.Background()).Active {
 		t.Fatal("user bot did not start")
 	}
+	if !manager.Status(context.Background()).Expected {
+		t.Fatal("running user bot was not marked as expected")
+	}
 	if _, err := os.Stat(userDBPath); err != nil {
 		t.Fatalf("separate user database was not created: %v", err)
 	}
 	manager.Stop()
 	if manager.Status(context.Background()).Active {
 		t.Fatal("user bot remained active after Stop")
+	}
+	if manager.Status(context.Background()).Expected {
+		t.Fatal("intentional Stop did not clear expected runtime state")
 	}
 	enabled, err := manager.Enabled(context.Background())
 	if err != nil || !enabled {
@@ -171,5 +177,61 @@ func TestManagerRejectsHardLinkToManagerDatabaseBeforeOpeningUserStore(t *testin
 	}
 	if count != 0 {
 		t.Fatal("opening user-bot store modified the manager database")
+	}
+}
+
+func TestManagerAlertLogsAfterBaselinesAndReadsOnlyNewSanitizedLogs(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "user-bot.sqlite3")
+	store, err := OpenStore(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteStructuredLog(ctx, StructuredLog{
+		Timestamp: time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC),
+		Level:     "ERROR", Component: "collector", Event: "old failure", Result: "failed",
+		Details: map[string]any{"reason": "old timeout"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteStructuredLog(ctx, StructuredLog{
+		Timestamp: time.Date(2026, 12, 26, 10, 1, 0, 0, time.UTC),
+		Level:     "INFO", Component: "bot", Event: "started", Result: "ok",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := NewManager(nil, filepath.Join(dir, "missing-user-bot.env"), dbPath, nil)
+	available, latestID, logs, err := manager.AlertLogsAfter(ctx, 0, 0)
+	if err != nil || !available || latestID != 2 || len(logs) != 0 {
+		t.Fatalf("initial log baseline available=%v latest=%d logs=%#v err=%v", available, latestID, logs, err)
+	}
+
+	store, err = OpenStore(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.WriteStructuredLog(ctx, StructuredLog{
+		Timestamp: time.Date(2026, 12, 26, 10, 2, 0, 0, time.UTC),
+		Level:     "CRITICAL", Component: "codal", Event: "poll failed", Result: "failed",
+		Details: map[string]any{"reason": "timeout", "api_key": "must-not-leak"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	available, latestID, logs, err = manager.AlertLogsAfter(ctx, 2, 250)
+	if err != nil || !available || latestID != 3 || len(logs) != 1 {
+		t.Fatalf("incremental logs available=%v latest=%d logs=%#v err=%v", available, latestID, logs, err)
+	}
+	if logs[0].ID != 3 || logs[0].Level != "CRITICAL" || logs[0].Event != "poll failed" {
+		t.Fatalf("unexpected incremental log: %#v", logs[0])
+	}
+	if strings.Contains(logs[0].Details, "must-not-leak") || !strings.Contains(logs[0].Details, "REDACTED") {
+		t.Fatalf("alert log details were not sanitized: %s", logs[0].Details)
 	}
 }

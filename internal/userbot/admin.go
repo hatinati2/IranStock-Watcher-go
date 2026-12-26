@@ -47,6 +47,18 @@ type AdminLog struct {
 	Details       string
 }
 
+type AlertLog struct {
+	ID            int64
+	Timestamp     string
+	Level         string
+	Component     string
+	Event         string
+	Result        string
+	CorrelationID string
+	UserRefMasked string
+	Details       string
+}
+
 type LogAdminOverview struct {
 	Available bool
 	Logs      []AdminLog
@@ -257,6 +269,61 @@ func (s *Store) GetAdminLogOverview(ctx context.Context, filter AdminLogFilter) 
 		return result, fmt.Errorf("iterate user-bot structured logs: %w", err)
 	}
 	return result, nil
+}
+
+func (s *Store) AlertLogsAfter(ctx context.Context, afterID int64, limit int) (bool, int64, []AlertLog, error) {
+	var table string
+	if err := s.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='user_bot_logs'").Scan(&table); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, 0, nil, nil
+		}
+		return false, 0, nil, fmt.Errorf("inspect user-bot alert log table: %w", err)
+	}
+	var latestID int64
+	if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(id),0) FROM user_bot_logs").Scan(&latestID); err != nil {
+		return false, 0, nil, fmt.Errorf("read latest user-bot alert log ID: %w", err)
+	}
+	if limit <= 0 {
+		return true, latestID, []AlertLog{}, nil
+	}
+	if limit > 250 {
+		limit = 250
+	}
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id,timestamp,level,component,event,result,correlation_id,user_ref_masked,details_json "+
+			"FROM user_bot_logs WHERE id>? ORDER BY id ASC LIMIT ?", afterID, limit)
+	if err != nil {
+		return false, 0, nil, fmt.Errorf("query user-bot alert logs: %w", err)
+	}
+	defer rows.Close()
+	logs := make([]AlertLog, 0, limit)
+	for rows.Next() {
+		var item AlertLog
+		var raw string
+		if err := rows.Scan(&item.ID, &item.Timestamp, &item.Level, &item.Component, &item.Event,
+			&item.Result, &item.CorrelationID, &item.UserRefMasked, &raw); err != nil {
+			return false, 0, nil, fmt.Errorf("scan user-bot alert log: %w", err)
+		}
+		item.Details = redactLogJSON(raw)
+		logs = append(logs, item)
+	}
+	if err := rows.Err(); err != nil {
+		return false, 0, nil, fmt.Errorf("iterate user-bot alert logs: %w", err)
+	}
+	return true, latestID, logs, nil
+}
+
+func (m *Manager) AlertLogsAfter(ctx context.Context, afterID int64, limit int) (bool, int64, []AlertLog, error) {
+	result := []AlertLog{}
+	store, err := OpenReadOnlyStore(ctx, m.userBotDatabasePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, 0, result, nil
+	}
+	if err != nil {
+		return false, 0, nil, err
+	}
+	defer store.Close()
+	return store.AlertLogsAfter(ctx, afterID, limit)
 }
 
 func (s *Store) WriteStructuredLog(ctx context.Context, item StructuredLog) error {
