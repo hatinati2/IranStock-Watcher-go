@@ -11,17 +11,17 @@ import (
 )
 
 type userBotPageData struct {
-	BasePath        string
-	CSRFToken       string
-	Status          userbot.Status
+	BasePath         string
+	CSRFToken        string
+	Status           userbot.Status
 	Statistics       userbot.DeliveryStatistics
 	ManualBroadcast  userbot.ManualBroadcastOverview
 	CodalStats       userbot.DeliveryCounts
 	TSETMCStats      userbot.DeliveryCounts
 	TSETMCStateStats userbot.DeliveryCounts
 	BotStats         userbot.DeliveryCounts
-	Error           string
-	Notice          string
+	Error            string
+	Notice           string
 }
 
 var userBotPage = template.Must(template.New("user-bot-settings").Parse(`<!doctype html>
@@ -287,7 +287,6 @@ func renderUserBotPage(w http.ResponseWriter, data userBotPageData, status int) 
 	_ = userBotPage.Execute(w, data)
 }
 
-
 func (s *Server) userBotManualBroadcastPOST(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.sessions.load(r)
 	if !ok || !current.Authenticated {
@@ -320,7 +319,6 @@ func (s *Server) userBotManualBroadcastPOST(w http.ResponseWriter, r *http.Reque
 	}
 	http.Redirect(w, r, s.basePath+"/user-bot/settings?result="+result, http.StatusSeeOther)
 }
-
 
 func applyUserBotAdminOverview(data *userBotPageData, overview userbot.UserBotAdminOverview) {
 	data.Statistics = overview.Statistics

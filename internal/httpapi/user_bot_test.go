@@ -111,7 +111,6 @@ func TestUserBotServiceEnableAndDisablePersistAutostartState(t *testing.T) {
 	}
 }
 
-
 func TestUserBotManualBroadcastPageShowsIndependentQueueAndRequiresActiveService(t *testing.T) {
 	server := newTestServer(t, "/panel")
 	dbPath := filepath.Join(t.TempDir(), "user-bot.sqlite3")
@@ -131,9 +130,9 @@ func TestUserBotManualBroadcastPageShowsIndependentQueueAndRequiresActiveService
 		marketdata.NewTSETMCClient(nil, ""),
 	)
 	if _, err := manager.SaveConfig(userbot.ConfigInput{
-		Token: "123456:manualBroadcastTestToken_123456",
+		Token:           "123456:manualBroadcastTestToken_123456",
 		RequiredChannel: "@market_channel",
-		JoinURL: "https://t.me/market_channel",
+		JoinURL:         "https://t.me/market_channel",
 	}); err != nil {
 		t.Fatal(err)
 	}

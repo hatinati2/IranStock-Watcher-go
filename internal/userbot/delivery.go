@@ -294,7 +294,6 @@ func maskUserID(userID int64) string {
 	return "***" + value[len(value)-4:]
 }
 
-
 type ManualBroadcastSummary struct {
 	Checked  int
 	Sent     int

@@ -41,7 +41,7 @@ type ManualBroadcastOverview struct {
 }
 
 type UserBotAdminOverview struct {
-	Statistics     DeliveryStatistics
+	Statistics      DeliveryStatistics
 	ManualBroadcast ManualBroadcastOverview
 }
 
