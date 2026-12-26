@@ -74,15 +74,20 @@ for command_name in curl git tar; do
 done
 command -v systemctl >/dev/null 2>&1 || die "systemd is required."
 
-go_is_supported() {
-    local candidate version major minor
-    candidate="$(command -v go 2>/dev/null || true)"
-    [[ -n "$candidate" ]] || return 1
-    version="$("$candidate" env GOVERSION 2>/dev/null || true)"
-    [[ "$version" =~ ^go([0-9]+)\\.([0-9]+) ]] || return 1
+go_version_is_supported() {
+    local version="${1:-}" major minor
+    [[ "$version" =~ ^go([0-9]+)\.([0-9]+) ]] || return 1
     major="${BASH_REMATCH[1]}"
     minor="${BASH_REMATCH[2]}"
     (( major > 1 || (major == 1 && minor >= 22) ))
+}
+
+go_is_supported() {
+    local candidate version
+    candidate="$(command -v go 2>/dev/null || true)"
+    [[ -n "$candidate" ]] || return 1
+    version="$("$candidate" env GOVERSION 2>/dev/null || true)"
+    go_version_is_supported "$version"
 }
 
 if go_is_supported; then
@@ -96,7 +101,7 @@ else
         *) die "Unsupported CPU architecture: $machine (supported: amd64, arm64)." ;;
     esac
     version="$(curl -fsSL 'https://go.dev/VERSION?m=text' | sed -n '1p')"
-    [[ "$version" =~ ^go[0-9]+\\.[0-9]+(\\.[0-9]+)?$ ]] || die "Could not determine the current stable Go version."
+    go_version_is_supported "$version" || die "Could not determine a supported stable Go version."
     archive="${version}.linux-${arch}.tar.gz"
     log "Downloading official Go toolchain ${version} for linux/${arch}"
     mkdir -p "$TOOLCHAIN_DIR"
