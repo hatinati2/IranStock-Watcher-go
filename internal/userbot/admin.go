@@ -70,7 +70,9 @@ type StructuredLog struct {
 	Details       map[string]any
 }
 
-var sensitiveLogKey = regexp.MustCompile("(?i)(token|secret|password|api[_-]?hash|authorization|cookie|credential)")
+const maxUserBotLogEntries = 10000
+
+var sensitiveLogKey = regexp.MustCompile("(?i)(token|secret|password|api[_-]?(hash|key)|private[_-]?key|access[_-]?key|authorization|cookie|credential)")
 
 func OpenReadOnlyStore(ctx context.Context, path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
@@ -274,12 +276,24 @@ func (s *Store) WriteStructuredLog(ctx context.Context, item StructuredLog) erro
 	if err != nil {
 		return fmt.Errorf("encode user-bot structured log details: %w", err)
 	}
-	_, err = s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin user-bot structured log write: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO user_bot_logs(timestamp,level,component,event,result,correlation_id,user_ref_masked,details_json) VALUES(?,?,?,?,?,?,?,?)",
 		item.Timestamp.UTC().Format(time.RFC3339Nano), item.Level, truncateUserValue(item.Component, 120), truncateUserValue(item.Event, 200),
-		truncateUserValue(item.Result, 80), truncateUserValue(item.CorrelationID, 160), maskUserBotID(item.UserID), truncateUserValue(string(raw), 4000))
-	if err != nil {
+		truncateUserValue(item.Result, 80), truncateUserValue(item.CorrelationID, 160), maskUserBotID(item.UserID), truncateUserValue(string(raw), 4000)); err != nil {
 		return fmt.Errorf("write user-bot structured log: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"DELETE FROM user_bot_logs WHERE id < (SELECT id FROM user_bot_logs ORDER BY id DESC LIMIT 1 OFFSET ?)",
+		maxUserBotLogEntries-1); err != nil {
+		return fmt.Errorf("prune old user-bot structured logs: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit user-bot structured log: %w", err)
 	}
 	return nil
 }
