@@ -155,10 +155,10 @@ func TestRestoredUserStartRechecksMembershipPreservesWatchlistAndSuppressesOldDe
 	}
 
 	check := CallbackQuery{
-		ID: "restore-membership-check",
-		From: UserIdentity{ID: userID, Username: "member", FirstName: "Member"},
+		ID:      "restore-membership-check",
+		From:    UserIdentity{ID: userID, Username: "member", FirstName: "Member"},
 		Message: MessageUpdate{ID: 77, Chat: Chat{ID: userID, Type: "private"}},
-		Data: "membership:check",
+		Data:    "membership:check",
 	}
 	if err := bot.ProcessUpdate(ctx, Update{ID: 2, CallbackQuery: &check}); err != nil {
 		t.Fatal(err)
