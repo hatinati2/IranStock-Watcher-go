@@ -58,6 +58,7 @@ type AlertLog struct {
 	UserRefMasked string
 	Details       string
 }
+
 type LogAdminOverview struct {
 	Available bool
 	Logs      []AdminLog
@@ -324,6 +325,7 @@ func (m *Manager) AlertLogsAfter(ctx context.Context, afterID int64, limit int) 
 	defer store.Close()
 	return store.AlertLogsAfter(ctx, afterID, limit)
 }
+
 func (s *Store) WriteStructuredLog(ctx context.Context, item StructuredLog) error {
 	if item.Timestamp.IsZero() {
 		item.Timestamp = time.Now()
