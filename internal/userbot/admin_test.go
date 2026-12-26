@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -94,6 +95,8 @@ func TestPersistentLogHandlerRedactsSensitiveAttributes(t *testing.T) {
 	logger.Error("user-bot Telegram delivery failed",
 		"user_id", int64(987654321),
 		"token", "do-not-persist",
+		"api_key", "do-not-persist-api-key",
+		"private_key", "do-not-persist-private-key",
 		"error", errors.New("do-not-persist-error"),
 		"error_type", "telegram_api_error",
 	)
@@ -114,5 +117,37 @@ func TestPersistentLogHandlerRedactsSensitiveAttributes(t *testing.T) {
 	}
 	if entry.Component != "telegram_delivery" || entry.Result != "failed" {
 		t.Fatalf("log classification = %#v", entry)
+	}
+}
+
+func TestWriteStructuredLogPrunesOldestEntries(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(ctx, filepath.Join(t.TempDir(), "user-bot.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for i := 0; i <= maxUserBotLogEntries; i++ {
+		if err := store.WriteStructuredLog(ctx, StructuredLog{
+			Level: "INFO", Component: "retention_test", Event: fmt.Sprintf("retention-%d", i), Result: "ok",
+		}); err != nil {
+			t.Fatalf("write log %d: %v", i, err)
+		}
+	}
+
+	var count int
+	if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_bot_logs").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != maxUserBotLogEntries {
+		t.Fatalf("retained log count = %d, want %d", count, maxUserBotLogEntries)
+	}
+	var oldest string
+	if err := store.db.QueryRowContext(ctx, "SELECT event FROM user_bot_logs ORDER BY id ASC LIMIT 1").Scan(&oldest); err != nil {
+		t.Fatal(err)
+	}
+	if oldest != "retention-1" {
+		t.Fatalf("oldest retained event = %q, want retention-1", oldest)
 	}
 }
