@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"encoding/json"
 	"log/slog"
 	"math"
 	"regexp"
@@ -25,6 +26,13 @@ const (
 	alertLease        = 60 * time.Second
 	maxAttempts       = 12
 	maxRetry          = 30 * time.Minute
+	userBotLogCursorKey = "alerts_user_bot_log_cursor"
+	userBotExpectedRunningKey = "alerts_user_bot_expected_running"
+	userBotExpectedSinceKey = "alerts_user_bot_expected_since"
+	userBotLogCheckInterval = 15 * time.Second
+	userBotServiceCheckInterval = 30 * time.Second
+	userBotStartupGrace = 120 * time.Second
+	userBotLogBatchSize = 250
 )
 
 var (
@@ -47,12 +55,43 @@ type eventState struct {
 	Detail            string    `json:"detail"`
 }
 
+type UserBotStatus struct {
+	Active    bool
+	Enabled   bool
+	LastError string
+}
+
+type UserBotLog struct {
+	ID            int64
+	Timestamp     string
+	Level         string
+	Component     string
+	Event         string
+	Result        string
+	UserRefMasked string
+	Details       string
+}
+
+type UserBotLogBatch struct {
+	Available bool
+	LatestID  int64
+	Logs      []UserBotLog
+}
+
+type UserBotMonitor struct {
+	Status    func(context.Context) (UserBotStatus, error)
+	LogsAfter func(context.Context, int64, int) (UserBotLogBatch, error)
+}
 type Service struct {
 	store  *storage.Store
 	client *telegram.Client
 	logger *slog.Logger
 	now    func() time.Time
 	mu     sync.Mutex
+	monitorMu sync.Mutex
+	userBotMonitor *UserBotMonitor
+	lastUserBotLogsCheck time.Time
+	lastUserBotServiceCheck time.Time
 }
 
 func New(store *storage.Store, client *telegram.Client, logger *slog.Logger) *Service {
@@ -63,6 +102,162 @@ func New(store *storage.Store, client *telegram.Client, logger *slog.Logger) *Se
 		logger = slog.Default()
 	}
 	return &Service{store: store, client: client, logger: logger, now: time.Now}
+}
+
+
+func (s *Service) SetUserBotMonitor(monitor UserBotMonitor) {
+	s.monitorMu.Lock()
+	defer s.monitorMu.Unlock()
+	s.userBotMonitor = &monitor
+}
+
+func (s *Service) CheckUserBotHealth(ctx context.Context) error {
+	s.monitorMu.Lock()
+	defer s.monitorMu.Unlock()
+	if s.userBotMonitor == nil {
+		return nil
+	}
+	now := s.now()
+	var failures []error
+	if s.userBotMonitor.LogsAfter != nil && (s.lastUserBotLogsCheck.IsZero() || now.Sub(s.lastUserBotLogsCheck) >= userBotLogCheckInterval) {
+		s.lastUserBotLogsCheck = now
+		if err := s.checkUserBotLogs(ctx, *s.userBotMonitor); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	if s.userBotMonitor.Status != nil && (s.lastUserBotServiceCheck.IsZero() || now.Sub(s.lastUserBotServiceCheck) >= userBotServiceCheckInterval) {
+		s.lastUserBotServiceCheck = now
+		if err := s.checkUserBotService(ctx, *s.userBotMonitor); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *Service) checkUserBotLogs(ctx context.Context, monitor UserBotMonitor) error {
+	var cursor int64
+	found, err := s.store.GetState(ctx, userBotLogCursorKey, &cursor)
+	if err != nil {
+		return err
+	}
+	if !found {
+		batch, err := monitor.LogsAfter(ctx, 0, 0)
+		if err != nil || !batch.Available {
+			return err
+		}
+		return s.store.SetState(ctx, userBotLogCursorKey, batch.LatestID)
+	}
+	batch, err := monitor.LogsAfter(ctx, cursor, userBotLogBatchSize)
+	if err != nil || !batch.Available {
+		return err
+	}
+	nextCursor := cursor
+	for _, item := range batch.Logs {
+		if item.ID > nextCursor {
+			nextCursor = item.ID
+		}
+		level := strings.ToUpper(strings.TrimSpace(item.Level))
+		if level != "ERROR" && level != "CRITICAL" {
+			continue
+		}
+		component := strings.TrimSpace(item.Component)
+		if component == "" {
+			component = "unknown"
+		}
+		event := strings.TrimSpace(item.Event)
+		if event == "" {
+			event = "unknown"
+		}
+		var details any = map[string]any{}
+		if json.Valid([]byte(item.Details)) {
+			details = json.RawMessage(item.Details)
+		}
+		detailJSON, marshalErr := json.Marshal(map[string]any{
+			"component": component, "event": event, "result": item.Result,
+			"user": item.UserRefMasked, "details": details, "timestamp": item.Timestamp,
+		})
+		if marshalErr != nil {
+			return marshalErr
+		}
+		if err := s.Report(ctx, "userbot."+component+"."+event,
+			"خطای ربات کاربران: "+component+" / "+event, string(detailJSON), level); err != nil {
+			return err
+		}
+	}
+	if nextCursor > cursor {
+		return s.store.SetState(ctx, userBotLogCursorKey, nextCursor)
+	}
+	return nil
+}
+
+func (s *Service) checkUserBotService(ctx context.Context, monitor UserBotMonitor) error {
+	status, err := monitor.Status(ctx)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	wanted := status.Active || status.Enabled
+	var expected bool
+	found, err := s.store.GetState(ctx, userBotExpectedRunningKey, &expected)
+	if err != nil {
+		return err
+	}
+	if !found {
+		expected = wanted
+		if err := s.store.SetState(ctx, userBotExpectedRunningKey, expected); err != nil {
+			return err
+		}
+		if expected {
+			if err := s.store.SetState(ctx, userBotExpectedSinceKey, float64(now.Unix())); err != nil {
+				return err
+			}
+		}
+	}
+	if !wanted {
+		if expected {
+			if err := s.Resolve(ctx, "userbot.service", "سرویس ربات کاربران غیرفعال شد."); err != nil {
+				return err
+			}
+		}
+		if err := s.store.SetState(ctx, userBotExpectedRunningKey, false); err != nil {
+			return err
+		}
+		return s.store.SetState(ctx, userBotExpectedSinceKey, float64(0))
+	}
+	if !expected {
+		if err := s.store.SetState(ctx, userBotExpectedRunningKey, true); err != nil {
+			return err
+		}
+		if err := s.store.SetState(ctx, userBotExpectedSinceKey, float64(now.Unix())); err != nil {
+			return err
+		}
+	}
+	if status.Active {
+		if err := s.Resolve(ctx, "userbot.service", "سرویس ربات کاربران دوباره فعال شد."); err != nil {
+			return err
+		}
+		return s.store.SetState(ctx, userBotExpectedSinceKey, float64(now.Unix()))
+	}
+	var sinceEpoch float64
+	sinceFound, err := s.store.GetState(ctx, userBotExpectedSinceKey, &sinceEpoch)
+	if err != nil {
+		return err
+	}
+	if !sinceFound || sinceEpoch <= 0 {
+		sinceEpoch = float64(now.Unix())
+		if err := s.store.SetState(ctx, userBotExpectedSinceKey, sinceEpoch); err != nil {
+			return err
+		}
+	}
+	since := time.Unix(int64(sinceEpoch), 0)
+	if now.Sub(since) < userBotStartupGrace {
+		return nil
+	}
+	detail := strings.TrimSpace(status.LastError)
+	if detail == "" {
+		detail = "وضعیت اجرا غیرفعال است، درحالی‌که اجرای ربات موردانتظار است."
+	}
+	return s.Report(ctx, "userbot.service", "سرویس ربات کاربران متوقف شده است.", detail, "CRITICAL")
 }
 
 func (s *Service) Report(ctx context.Context, eventKey, title, detail, severity string) error {
@@ -244,6 +439,9 @@ func Sanitize(value string) string {
 func (s *Service) Run(ctx context.Context) {
 	s.logger.Info("management alert worker started")
 	defer s.logger.Info("management alert worker stopped")
+	if err := s.CheckUserBotHealth(ctx); err != nil && ctx.Err() == nil {
+		s.logger.Warn("user-bot health check failed", "error", err)
+	}
 	if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
 		s.logger.Warn("initial alert delivery cycle failed", "error", err)
 	}
@@ -254,6 +452,9 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if err := s.CheckUserBotHealth(ctx); err != nil && ctx.Err() == nil {
+				s.logger.Warn("user-bot health check failed", "error", err)
+			}
 			if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
 				s.logger.Warn("alert delivery cycle failed", "error", err)
 			}
