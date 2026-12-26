@@ -120,6 +120,7 @@ func TestHTTPRoutesUnderConfiguredBasePath(t *testing.T) {
 		{name: "health", path: "/my-private-path/healthz", wantStatus: http.StatusOK, wantBody: `"status":"ok"`},
 		{name: "ready", path: "/my-private-path/readyz", wantStatus: http.StatusOK, wantBody: `"status":"ready"`},
 		{name: "info", path: "/my-private-path/api/v1/info", wantStatus: http.StatusOK, wantBody: `"transport":"HTTP"`},
+		{name: "info transport scope", path: "/my-private-path/api/v1/info", wantStatus: http.StatusOK, wantBody: "This Go panel application does not expose WebSocket or proxy/tunnel transports."},
 		{name: "outside base path", path: "/healthz", wantStatus: http.StatusNotFound, wantBody: ""},
 	}
 
