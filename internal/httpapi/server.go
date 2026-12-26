@@ -91,6 +91,9 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("GET "+basePath+"/api/jalali-calendar", s.jalaliCalendarGET)
 	s.mux.HandleFunc("GET "+basePath+"/api/symbol-search", s.symbolSearchAPIGet)
 	s.mux.HandleFunc("GET "+basePath+"/backup", s.backupGET)
+	s.mux.HandleFunc("GET "+basePath+"/full-backup", s.backupGET)
+	s.mux.HandleFunc("GET "+basePath+"/full-backup/download", s.backupExportGET)
+	s.mux.HandleFunc("POST "+basePath+"/full-backup/restore", s.backupImportPOST)
 	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/save", s.backupTelegramSavePOST)
 	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/test", s.backupTelegramTestPOST)
 	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/send-now", s.backupTelegramSendNowPOST)
@@ -198,7 +201,8 @@ func (s *Server) Handler() http.Handler {
 
 		if r.Method == http.MethodPost {
 			maxBody := int64(64 << 10)
-			if r.URL.Path == s.basePath+"/backup/import" {
+			if r.URL.Path == s.basePath+"/backup/import" ||
+				r.URL.Path == s.basePath+"/full-backup/restore" {
 				maxBody = maxBackupUpload
 			}
 			if r.URL.Path == s.basePath+"/user-bot/restore" {

@@ -122,3 +122,52 @@ func TestBackupRestoreScriptRequiresAuthenticationAndSafeStageID(t *testing.T) {
 		t.Fatalf("unsafe stage ID accepted: %d %s", bad.Code, bad.Body.String())
 	}
 }
+
+
+func TestFullBackupLegacyRouteAliasesMatchPythonPanelPaths(t *testing.T) {
+	server := newTestServer(t, "/iranstock")
+
+	anonymous := httptest.NewRecorder()
+	server.Handler().ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, "/iranstock/full-backup", nil))
+	if anonymous.Code != http.StatusSeeOther || anonymous.Header().Get("Location") != "/iranstock/login" {
+		t.Fatalf("anonymous legacy backup page = %d %q", anonymous.Code, anonymous.Header().Get("Location"))
+	}
+
+	cookie := loginAsAdmin(t, server)
+	pageRequest := httptest.NewRequest(http.MethodGet, "/iranstock/full-backup", nil)
+	pageRequest.AddCookie(cookie)
+	page := httptest.NewRecorder()
+	server.Handler().ServeHTTP(page, pageRequest)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "انتقال بین Python و Go") {
+		t.Fatalf("legacy backup page = %d body=%s", page.Code, page.Body.String())
+	}
+	csrf := csrfFromHTML(t, page.Body.String())
+
+	exportRequest := httptest.NewRequest(http.MethodGet, "/iranstock/full-backup/download", nil)
+	exportRequest.AddCookie(cookie)
+	exported := httptest.NewRecorder()
+	server.Handler().ServeHTTP(exported, exportRequest)
+	if exported.Code != http.StatusOK || exported.Header().Get("Content-Type") != "application/zip" {
+		t.Fatalf("legacy backup download = %d headers=%v", exported.Code, exported.Header())
+	}
+	if _, err := compatbackup.ValidatePythonCompatibleBackup(exported.Body.Bytes()); err != nil {
+		t.Fatalf("legacy download did not produce Python-compatible ZIP: %v", err)
+	}
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("csrf", csrf); err != nil { t.Fatal(err) }
+	fileWriter, err := writer.CreateFormFile("backup_file", "iranstock-full-backup.zip")
+	if err != nil { t.Fatal(err) }
+	if _, err := fileWriter.Write(exported.Body.Bytes()); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	restoreRequest := httptest.NewRequest(http.MethodPost, "/iranstock/full-backup/restore", &body)
+	restoreRequest.Header.Set("Content-Type", writer.FormDataContentType())
+	restoreRequest.AddCookie(cookie)
+	restored := httptest.NewRecorder()
+	server.Handler().ServeHTTP(restored, restoreRequest)
+	if restored.Code != http.StatusSeeOther || !strings.HasPrefix(restored.Header().Get("Location"), "/iranstock/backup?staged=1&stage=restore-") {
+		t.Fatalf("legacy restore alias did not stage archive: status=%d location=%q body=%s", restored.Code, restored.Header().Get("Location"), restored.Body.String())
+	}
+}
