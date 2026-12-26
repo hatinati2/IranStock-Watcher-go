@@ -32,6 +32,8 @@ type Bot struct {
 	messages       TSETMCMessageSource
 	stateChanges   TSETMCStateSource
 	codalCollector *CodalCollector
+	deliveryAPI    *API
+	deliveryMu     sync.Mutex
 	logger         *slog.Logger
 }
 
@@ -49,6 +51,14 @@ func NewBot(config Config, store *Store, api *API, search SymbolSearcher, logger
 
 func (b *Bot) SetCodalCollector(collector *CodalCollector) {
 	b.codalCollector = collector
+}
+
+func (b *Bot) SetDeliveryAPI(api *API) {
+	if api == nil {
+		b.deliveryAPI = b.api
+		return
+	}
+	b.deliveryAPI = api
 }
 
 func (b *Bot) Prepare(ctx context.Context) (BotInfo, error) {
@@ -91,6 +101,11 @@ func (b *Bot) Run(ctx context.Context) {
 			b.runCodalCollector(ctx)
 		}()
 	}
+	collectorWorkers.Add(1)
+	go func() {
+		defer collectorWorkers.Done()
+		b.runDeliveryWorker(ctx)
+	}()
 	defer collectorWorkers.Wait()
 
 	offset := int64(0)
@@ -212,7 +227,7 @@ func (b *Bot) handleMessage(ctx context.Context, message MessageUpdate) error {
 	if pending == "search_symbol" && text != "" {
 		return b.searchAndSendResults(ctx, userID, chatID, text)
 	}
-	_, err = b.api.SendMessage(ctx, chatID, "از منوی ربات استفاده کن یا دستور /menu را بفرست.", nil)
+	_, err = b.sendBotMessage(ctx, b.api, chatID, "از منوی ربات استفاده کن یا دستور /menu را بفرست.", nil)
 	return err
 }
 
@@ -328,25 +343,8 @@ func (b *Bot) hasAccess(ctx context.Context, userID int64) bool {
 }
 
 func (b *Bot) refreshMembership(ctx context.Context, userID int64) bool {
-	member, err := b.api.GetChatMember(ctx, b.config.RequiredChannel, userID)
-	if err != nil {
-		code := 0
-		var apiErr *APIError
-		if errors.As(err, &apiErr) {
-			code = apiErr.Code
-		}
-		_ = b.store.RecordMembership(ctx, userID, b.config.RequiredChannel, "error", false, 0, code)
-		return false
-	}
-	status := strings.ToLower(strings.TrimSpace(member.Status))
-	isMember := status == "creator" || status == "administrator" || status == "member" ||
-		(status == "restricted" && member.IsMember)
-	validUntil := float64(0)
-	if isMember {
-		validUntil = float64(time.Now().Add(membershipCacheDuration).Unix())
-	}
-	_ = b.store.RecordMembership(ctx, userID, b.config.RequiredChannel, status, isMember, validUntil, 0)
-	return isMember
+	member, err := b.refreshMembershipWithAPI(ctx, userID, b.api)
+	return err == nil && member
 }
 
 func (b *Bot) sendMembershipPrompt(ctx context.Context, chatID int64) error {
@@ -354,7 +352,7 @@ func (b *Bot) sendMembershipPrompt(ctx context.Context, chatID int64) error {
 		{{Text: "عضویت در کانال", URL: b.config.JoinURL}},
 		{{Text: "بررسی عضویت", CallbackData: "membership:check"}},
 	}}
-	_, err := b.api.SendMessage(ctx, chatID,
+	_, err := b.sendBotMessage(ctx, b.api, chatID,
 		"برای استفاده از ربات، ابتدا در کانال اطلاع‌رسانی عضو شو و سپس دکمه «بررسی عضویت» را بزن.", markup)
 	return err
 }
@@ -475,7 +473,7 @@ func (b *Bot) sendNewSymbolFlow(ctx context.Context, userID, chatID int64, text 
 			return err
 		}
 	}
-	messageID, err := b.api.SendMessage(ctx, chatID, text, markup)
+	messageID, err := b.sendBotMessage(ctx, b.api, chatID, text, markup)
 	if err != nil {
 		return err
 	}
@@ -502,7 +500,7 @@ func (b *Bot) showSymbolFlow(ctx context.Context, userID, chatID int64, text str
 			return err
 		}
 	}
-	newID, err := b.api.SendMessage(ctx, chatID, text, markup)
+	newID, err := b.sendBotMessage(ctx, b.api, chatID, text, markup)
 	if err != nil {
 		return err
 	}
@@ -532,7 +530,7 @@ func (b *Bot) sendOrEditMessage(ctx context.Context, chatID, messageID int64, te
 			return err
 		}
 	}
-	_, err := b.api.SendMessage(ctx, chatID, text, markup)
+	_, err := b.sendBotMessage(ctx, b.api, chatID, text, markup)
 	return err
 }
 

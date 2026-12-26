@@ -217,6 +217,10 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	api := NewAPI(config.Token, httpClient, baseURL)
 	bot := NewBot(config, store, api, m.search, userBotLogger(config.LogLevel))
+	// Use a second HTTP client instance for the dispatcher so long polling and
+	// Telegram delivery do not share request deadlines or client state.
+	deliveryHTTPClient := *httpClient
+	bot.SetDeliveryAPI(NewAPI(config.Token, &deliveryHTTPClient, baseURL))
 	codalClient := marketdata.NewCodalClient(nil, "")
 	codalClient.SetMinRequestGap(4 * time.Second)
 	preparedSource, _ := m.search.(CodalPreparedSource)
