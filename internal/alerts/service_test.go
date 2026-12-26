@@ -378,7 +378,7 @@ func TestUserBotServiceHealthAlertsAfterGraceAndResolvesOnRecovery(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	monitor := &fakeUserBotMonitor{available: true, status: UserBotStatus{Active: true, Enabled: true, Expected: true}}
+	monitor := &fakeUserBotMonitor{available: true, status: UserBotStatus{Active: true, Enabled: false, Expected: true}}
 	service := New(store, nil, nil)
 	now := time.Date(2026, 12, 26, 13, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return now }
@@ -413,5 +413,33 @@ func TestUserBotServiceHealthAlertsAfterGraceAndResolvesOnRecovery(t *testing.T)
 	items, err = store.Alerts(ctx, 10)
 	if err != nil || len(items) != 2 || items[0].Severity != "RECOVERY" {
 		t.Fatalf("service recovery alert missing: %#v err=%v", items, err)
+	}
+}
+
+
+func TestUserBotServiceHealthDoesNotAlertAfterIntentionalStop(t *testing.T) {
+	ctx := context.Background()
+	store := openAlertStore(t)
+	if err := store.SaveSettings(ctx, map[string]string{
+		"alerts_enabled": "1", "alerts_telegram_token": testAlertBotToken, "alerts_telegram_chat_id": "@ops_alerts",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	monitor := &fakeUserBotMonitor{available: true, status: UserBotStatus{Active: false, Enabled: true, Expected: false}}
+	service := New(store, nil, nil)
+	now := time.Date(2026, 12, 26, 14, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	service.SetUserBotMonitor(UserBotMonitor{Status: monitor.Status, LogsAfter: monitor.LogsAfter})
+
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(5 * time.Minute)
+	if err := service.CheckUserBotHealth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.Alerts(ctx, 10)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("intentional stop generated a false service-down alert: %#v err=%v", items, err)
 	}
 }
