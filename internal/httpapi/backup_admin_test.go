@@ -123,7 +123,6 @@ func TestBackupRestoreScriptRequiresAuthenticationAndSafeStageID(t *testing.T) {
 	}
 }
 
-
 func TestFullBackupLegacyRouteAliasesMatchPythonPanelPaths(t *testing.T) {
 	server := newTestServer(t, "/iranstock")
 
@@ -156,11 +155,19 @@ func TestFullBackupLegacyRouteAliasesMatchPythonPanelPaths(t *testing.T) {
 
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("csrf", csrf); err != nil { t.Fatal(err) }
+	if err := writer.WriteField("csrf", csrf); err != nil {
+		t.Fatal(err)
+	}
 	fileWriter, err := writer.CreateFormFile("backup_file", "iranstock-full-backup.zip")
-	if err != nil { t.Fatal(err) }
-	if _, err := fileWriter.Write(exported.Body.Bytes()); err != nil { t.Fatal(err) }
-	if err := writer.Close(); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fileWriter.Write(exported.Body.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	restoreRequest := httptest.NewRequest(http.MethodPost, "/iranstock/full-backup/restore", &body)
 	restoreRequest.Header.Set("Content-Type", writer.FormDataContentType())
