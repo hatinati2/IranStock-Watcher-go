@@ -173,6 +173,7 @@ func TestManagerRejectsHardLinkToManagerDatabaseBeforeOpeningUserStore(t *testin
 		t.Fatal("opening user-bot store modified the manager database")
 	}
 }
+
 func TestManagerAlertLogsAfterBaselinesAndReadsOnlyNewSanitizedLogs(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
