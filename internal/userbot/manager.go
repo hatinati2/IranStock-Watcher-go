@@ -156,10 +156,6 @@ func (m *Manager) Test(ctx context.Context) (BotInfo, error) {
 }
 
 func (m *Manager) Start(ctx context.Context) error {
-	m.mu.Lock()
-	m.expectedRunning = true
-	m.mu.Unlock()
-
 	config, err := m.Config()
 	if err != nil {
 		return err
@@ -172,6 +168,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 
 	m.mu.Lock()
+	m.expectedRunning = true
 	if m.active {
 		m.expectedRunning = true
 		m.mu.Unlock()
