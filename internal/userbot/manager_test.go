@@ -108,12 +108,18 @@ func TestManagerStartStopUsesIndependentDatabaseAndAutostartState(t *testing.T) 
 	if !manager.Status(context.Background()).Active {
 		t.Fatal("user bot did not start")
 	}
+	if !manager.Status(context.Background()).Expected {
+		t.Fatal("running user bot was not marked as expected")
+	}
 	if _, err := os.Stat(userDBPath); err != nil {
 		t.Fatalf("separate user database was not created: %v", err)
 	}
 	manager.Stop()
 	if manager.Status(context.Background()).Active {
 		t.Fatal("user bot remained active after Stop")
+	}
+	if manager.Status(context.Background()).Expected {
+		t.Fatal("intentional Stop did not clear expected runtime state")
 	}
 	enabled, err := manager.Enabled(context.Background())
 	if err != nil || !enabled {
