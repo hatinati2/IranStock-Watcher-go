@@ -610,7 +610,6 @@ func normalizeUserBotSymbolKey(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(value), ""))
 }
 
-
 type PendingDelivery struct {
 	DeliveryID     int64
 	Attempts       int
