@@ -110,7 +110,7 @@ func (m *Manager) rejectManagerToken(token string) error {
 	return nil
 }
 
-func userBotLogger(rawLevel string) *slog.Logger {
+func userBotLogger(rawLevel string, store *Store) *slog.Logger {
 	level := slog.LevelInfo
 	switch strings.ToUpper(strings.TrimSpace(rawLevel)) {
 	case "DEBUG":
@@ -120,7 +120,7 @@ func userBotLogger(rawLevel string) *slog.Logger {
 	case "ERROR", "CRITICAL":
 		level = slog.LevelError
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	return slog.New(newPersistentLogHandler(store, slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 }
 
 func (m *Manager) Test(ctx context.Context) (BotInfo, error) {
@@ -216,7 +216,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		return err
 	}
 	api := NewAPI(config.Token, httpClient, baseURL)
-	bot := NewBot(config, store, api, m.search, userBotLogger(config.LogLevel))
+	bot := NewBot(config, store, api, m.search, userBotLogger(config.LogLevel, store))
 	// Use a second HTTP client instance for the dispatcher so long polling and
 	// Telegram delivery do not share request deadlines or client state.
 	deliveryHTTPClient := *httpClient
@@ -241,7 +241,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		preparedSource,
 		brsAPIClient,
 		settingsLoader,
-		userBotLogger(config.LogLevel),
+		userBotLogger(config.LogLevel, store),
 	))
 	prepareCtx, cancelPrepare := context.WithTimeout(ctx, 10*time.Second)
 	_, err = bot.Prepare(prepareCtx)

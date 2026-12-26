@@ -402,6 +402,13 @@ func openExistingUserBotStore(ctx context.Context, path string) (*Store, error) 
 	// CREATE IF NOT EXISTS statements do not touch market, subscription, or
 	// manager tables and are also present in OpenStore for fresh installations.
 	for _, statement := range []string{
+		"CREATE TABLE IF NOT EXISTS user_bot_logs ("+
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, level TEXT NOT NULL, "+
+			"component TEXT NOT NULL, event TEXT NOT NULL, result TEXT NOT NULL, "+
+			"correlation_id TEXT NOT NULL DEFAULT '', user_ref_masked TEXT NOT NULL DEFAULT '', "+
+			"details_json TEXT NOT NULL DEFAULT '{}')",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_logs_recent ON user_bot_logs(id DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_logs_component ON user_bot_logs(component,level,id DESC)",
 		"CREATE TABLE IF NOT EXISTS user_bot_manual_broadcasts (" +
 			"id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT NOT NULL, " +
 			"target TEXT NOT NULL DEFAULT 'unverified_membership' CHECK(target='unverified_membership'), " +

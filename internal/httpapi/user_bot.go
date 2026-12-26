@@ -48,7 +48,7 @@ form{margin:0}.section-note{font-size:12px;color:#77869a;line-height:2}
 <body>
 <header><strong>ربات مستقل کاربران تلگرام</strong><nav>
 <a href="{{.BasePath}}/">داشبورد</a><a href="{{.BasePath}}/settings">تنظیمات پایش</a>
-<a href="{{.BasePath}}/watchlist">واچ‌لیست مدیر</a><a href="{{.BasePath}}/backup">بک‌آپ</a>
+<a href="{{.BasePath}}/watchlist">واچ‌لیست مدیر</a><a href="{{.BasePath}}/user-bot/users">کاربران ربات</a><a href="{{.BasePath}}/user-bot/logs">لاگ‌های ربات</a><a href="{{.BasePath}}/backup">بک‌آپ</a>
 </nav><form method="post" action="{{.BasePath}}/logout"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button>خروج</button></form></header>
 <main>
 {{if .Error}}<div class="msg err">{{.Error}}</div>{{end}}{{if .Notice}}<div class="msg notice">{{.Notice}}</div>{{end}}

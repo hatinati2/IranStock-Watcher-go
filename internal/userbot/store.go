@@ -171,6 +171,13 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 			"id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL CHECK(status IN ('sent','failed')), " +
 			"occurred_at TEXT NOT NULL, error_type TEXT NOT NULL DEFAULT '')",
 		"CREATE INDEX IF NOT EXISTS idx_user_bot_bot_sends_time ON user_bot_bot_sends(occurred_at,status)",
+		"CREATE TABLE IF NOT EXISTS user_bot_logs ("+
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, level TEXT NOT NULL, "+
+			"component TEXT NOT NULL, event TEXT NOT NULL, result TEXT NOT NULL, "+
+			"correlation_id TEXT NOT NULL DEFAULT '', user_ref_masked TEXT NOT NULL DEFAULT '', "+
+			"details_json TEXT NOT NULL DEFAULT '{}')",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_logs_recent ON user_bot_logs(id DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_logs_component ON user_bot_logs(component,level,id DESC)",
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
