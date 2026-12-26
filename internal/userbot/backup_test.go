@@ -3,14 +3,15 @@ package userbot
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"path/filepath"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
+	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hatinati2/IranStock-Watcher-go/internal/storage"
 )
 
 const pythonMembersBackup = "{\"created_at\":\"2026-12-26T12:00:00+00:00\",\"format\":\"iranstock-user-bot-members\",\"users\":[{\"chat_id\":10101,\"created_at\":\"2026-12-26T10:00:00+00:00\",\"first_name\":\"Member\",\"symbols\":[{\"flow\":\"بورس\",\"ins_code\":\"ins-a\",\"name\":\"فولاد مبارکه\",\"symbol\":\"فولاد\"}],\"telegram_user_id\":10101,\"username\":\"member\"}],\"users_sha256\":\"e187e84a7b1ec652ac5c673ba9c6a4cd5e11c57b6cc9a6708958f4a852266ed9\",\"version\":1}"

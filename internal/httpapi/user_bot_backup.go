@@ -97,10 +97,10 @@ func (s *Server) userBotRestorePOST(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderUserBotRestoreError(w http.ResponseWriter, r *http.Request, csrfToken, message string, status int) {
 	overview, overviewErr := s.userBot.AdminOverview(r.Context())
 	data := userBotPageData{
-		BasePath: s.basePath,
+		BasePath:  s.basePath,
 		CSRFToken: csrfToken,
-		Status: s.userBot.Status(r.Context()),
-		Error: message,
+		Status:    s.userBot.Status(r.Context()),
+		Error:     message,
 	}
 	applyUserBotAdminOverview(&data, overview)
 	if overviewErr != nil {
