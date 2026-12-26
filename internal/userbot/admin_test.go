@@ -128,12 +128,35 @@ func TestWriteStructuredLogPrunesOldestEntries(t *testing.T) {
 	}
 	defer store.Close()
 
-	for i := 0; i <= maxUserBotLogEntries; i++ {
-		if err := store.WriteStructuredLog(ctx, StructuredLog{
-			Level: "INFO", Component: "retention_test", Event: fmt.Sprintf("retention-%d", i), Result: "ok",
-		}); err != nil {
-			t.Fatalf("write log %d: %v", i, err)
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt, err := tx.PrepareContext(ctx, "INSERT INTO user_bot_logs(timestamp,level,component,event,result,correlation_id,user_ref_masked,details_json) VALUES(?,?,?,?,?,?,?,?)")
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	for i := 0; i < maxUserBotLogEntries; i++ {
+		if _, err := stmt.ExecContext(ctx, "2026-12-26T10:00:00Z", "INFO", "retention_test",
+			fmt.Sprintf("retention-%d", i), "ok", "", "", "{}"); err != nil {
+			_ = stmt.Close()
+			_ = tx.Rollback()
+			t.Fatalf("seed log %d: %v", i, err)
 		}
+	}
+	if err := stmt.Close(); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.WriteStructuredLog(ctx, StructuredLog{
+		Level: "INFO", Component: "retention_test", Event: "retention-newest", Result: "ok",
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	var count int
@@ -149,5 +172,12 @@ func TestWriteStructuredLogPrunesOldestEntries(t *testing.T) {
 	}
 	if oldest != "retention-1" {
 		t.Fatalf("oldest retained event = %q, want retention-1", oldest)
+	}
+	var newest string
+	if err := store.db.QueryRowContext(ctx, "SELECT event FROM user_bot_logs ORDER BY id DESC LIMIT 1").Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+	if newest != "retention-newest" {
+		t.Fatalf("newest retained event = %q, want retention-newest", newest)
 	}
 }
