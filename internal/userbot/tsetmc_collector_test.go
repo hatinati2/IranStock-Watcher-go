@@ -71,8 +71,17 @@ func TestTSETMCCollectorBaselinesAndQueuesOnlyPreSubscribedUsers(t *testing.T) {
 	collector := NewTSETMCCollector(store, source, nil)
 
 	first := collector.Poll(ctx)
-	if first.Symbols != 1 || first.MessagesSeen != 1 || first.NewMessages != 0 || first.DeliveriesQueued != 0 {
-		t.Fatalf("first cycle should only establish baseline: %#v", first)
+	if first.Symbols != 1 || first.MessagesSeen != 1 || first.NewMessages != 1 || first.DeliveriesQueued != 1 {
+		t.Fatalf("first scan should deliver a recent notice while establishing the cursor: %#v", first)
+	}
+	var baselineRecipient int64
+	if err := store.db.QueryRowContext(ctx,
+		"SELECT telegram_user_id FROM user_bot_deliveries d JOIN user_bot_messages m ON m.id=d.message_id WHERE m.source='tsetmc' AND m.external_id='100'",
+	).Scan(&baselineRecipient); err != nil {
+		t.Fatal(err)
+	}
+	if baselineRecipient != 1001 {
+		t.Fatalf("initial recent notice recipient = %d, want the pre-subscribed user 1001", baselineRecipient)
 	}
 	source.messages = []marketdata.UserBotMarketMessage{
 		tsetmcMessage("100", date, clock, "baseline", "old source row"),
@@ -128,14 +137,14 @@ func TestTSETMCCollectorStoresButDoesNotQueueStaleOrUndatedMessages(t *testing.T
 	}
 
 	now := time.Now().In(time.FixedZone("Asia/Tehran", 3*3600+30*60))
+	stale := now.Add(-96 * time.Hour)
 	source := &testTSETMCMessageSource{messages: []marketdata.UserBotMarketMessage{
-		tsetmcMessage("1", now.Format("20060102"), now.Format("150405"), "baseline", ""),
+		tsetmcMessage("1", stale.Format("20060102"), stale.Format("150405"), "baseline", ""),
 	}}
 	collector := NewTSETMCCollector(store, source, nil)
 	if got := collector.Poll(ctx); got.NewMessages != 0 {
-		t.Fatalf("baseline unexpectedly inserted messages: %#v", got)
+		t.Fatalf("old history should only establish the baseline: %#v", got)
 	}
-	stale := now.Add(-96 * time.Hour)
 	source.messages = []marketdata.UserBotMarketMessage{
 		tsetmcMessage("1", now.Format("20060102"), now.Format("150405"), "baseline", ""),
 		tsetmcMessage("2", stale.Format("20060102"), stale.Format("150405"), "کهنه", ""),
@@ -154,6 +163,151 @@ func TestTSETMCCollectorStoresButDoesNotQueueStaleOrUndatedMessages(t *testing.T
 	}
 	if deliveries != 0 || messages != 2 {
 		t.Fatalf("messages=%d deliveries=%d, want 2 and 0", messages, deliveries)
+	}
+}
+
+func TestTSETMCCollectorRecoversRecentNoticeAlreadyInCursorButNotStored(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(ctx, filepath.Join(t.TempDir(), "user-bot.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const userID int64 = 18101
+	const insCode = "ins-tse-recover"
+	if err := store.UpsertUser(ctx, User{TelegramUserID: userID, ChatID: userID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddSymbol(ctx, userID, Symbol{InsCode: insCode, Symbol: "خودرو"}); err != nil {
+		t.Fatal(err)
+	}
+
+	firstTime := time.Now().Add(90 * time.Second).In(time.FixedZone("Asia/Tehran", 3*3600+30*60))
+	missedTime := firstTime.Add(10 * time.Second)
+	firstNotice := tsetmcMessage(
+		"tse-first-stored", firstTime.Format("20060102"), firstTime.Format("150405"),
+		"پیام ثبت‌شده", "متن اول",
+	)
+	missedNotice := tsetmcMessage(
+		"tse-seen-but-not-stored", missedTime.Format("20060102"), missedTime.Format("150405"),
+		"پیام جاافتاده", "متن دوم",
+	)
+	source := &testTSETMCMessageSource{messages: []marketdata.UserBotMarketMessage{firstNotice}}
+	collector := NewTSETMCCollector(store, source, nil)
+
+	baseline := collector.Poll(ctx)
+	if baseline.NewMessages != 1 || baseline.DeliveriesQueued != 1 {
+		t.Fatalf("initial recent notice should be stored and queued: %#v", baseline)
+	}
+
+	// Reproduce a previous run that advanced its cursor before persisting this
+	// recent message. The cursor is not a delivery ledger; the next poll must
+	// recover it from the source because no durable message row exists yet.
+	source.messages = []marketdata.UserBotMarketMessage{firstNotice, missedNotice}
+	if err := store.SetGlobalState(ctx, tsetmcSeenStatePrefix+insCode,
+		[]string{"tse-first-stored", "tse-seen-but-not-stored"}); err != nil {
+		t.Fatal(err)
+	}
+	recovered := collector.Poll(ctx)
+	if recovered.NewMessages != 1 || recovered.DeliveriesQueued != 1 || recovered.Errors != 0 {
+		t.Fatalf("recent notice absent from the message table was not recovered: %#v", recovered)
+	}
+
+	var messages, deliveries int
+	if err := store.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM user_bot_messages WHERE source='tsetmc' AND ins_code=?",
+		insCode,
+	).Scan(&messages); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM user_bot_deliveries d JOIN user_bot_messages m ON m.id=d.message_id WHERE m.source='tsetmc' AND m.ins_code=?",
+		insCode,
+	).Scan(&deliveries); err != nil {
+		t.Fatal(err)
+	}
+	if messages != 2 || deliveries != 2 {
+		t.Fatalf("recovery rows: messages=%d deliveries=%d; want two each", messages, deliveries)
+	}
+}
+
+func TestEnqueueMarketMessageDeduplicatesReissuedTSETMCNoticeByNormalizedContent(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(ctx, filepath.Join(t.TempDir(), "user-bot.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const userID int64 = 18102
+	const insCode = "ins-duplicate"
+	if err := store.UpsertUser(ctx, User{TelegramUserID: userID, ChatID: userID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddSymbol(ctx, userID, Symbol{InsCode: insCode, Symbol: "خودرو"}); err != nil {
+		t.Fatal(err)
+	}
+
+	eventEpoch := float64(time.Now().Add(time.Minute).UnixNano()) / float64(time.Second)
+	first := MarketMessage{
+		Source: "tsetmc", ExternalID: "tsetmc-original-id", InsCode: insCode, Symbol: "خودرو",
+		Title: "آغاز دوره معاملاتي اختيار خودرو",
+		Body: "متن اطلاعیه شامل جزئيات قراردادها",
+		PublishedAt: "۱۴۰۵/۱۰/۰۵ ۰۹:۵۴:۰۳", PublishedEpoch: &eventEpoch,
+	}
+	inserted, queued, err := store.EnqueueMarketMessage(ctx, first)
+	if err != nil || !inserted || queued != 1 {
+		t.Fatalf("first notice: inserted=%v queued=%d err=%v", inserted, queued, err)
+	}
+
+	reissuedEpoch := eventEpoch + 1
+	reissued := MarketMessage{
+		Source: "tsetmc", ExternalID: "tsetmc-reissued-id", InsCode: insCode, Symbol: "خودرو",
+		Title: "آغاز دوره معاملاتی اختیار خودرو",
+		Body: "متن اطلاعیه شامل   جزئیات قراردادها‌",
+		PublishedAt: "۱۴۰۵/۱۰/۰۵ ۰۹:۵۴:۰۴", PublishedEpoch: &reissuedEpoch,
+	}
+	duplicateInserted, duplicateQueued, err := store.EnqueueMarketMessage(ctx, reissued)
+	if err != nil || duplicateInserted || duplicateQueued != 0 {
+		t.Fatalf("reissued same notice should be deduplicated: inserted=%v queued=%d err=%v",
+			duplicateInserted, duplicateQueued, err)
+	}
+
+	changedEpoch := eventEpoch + 1
+	changed := reissued
+	changed.ExternalID = "tsetmc-updated-content-id"
+	changed.Body = "متن اصلاح‌شده اطلاعیه شامل جزئیات قراردادها"
+	changed.PublishedEpoch = &changedEpoch
+	changedInserted, changedQueued, err := store.EnqueueMarketMessage(ctx, changed)
+	if err != nil || !changedInserted || changedQueued != 1 {
+		t.Fatalf("real content change should remain deliverable: inserted=%v queued=%d err=%v",
+			changedInserted, changedQueued, err)
+	}
+
+	var messages, deliveries int
+	if err := store.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM user_bot_messages WHERE source='tsetmc' AND ins_code=?",
+		insCode,
+	).Scan(&messages); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM user_bot_deliveries d JOIN user_bot_messages m ON m.id=d.message_id WHERE m.source='tsetmc' AND m.ins_code=?",
+		insCode,
+	).Scan(&deliveries); err != nil {
+		t.Fatal(err)
+	}
+	if messages != 2 || deliveries != 2 {
+		t.Fatalf("content dedup rows: messages=%d deliveries=%d; want two each", messages, deliveries)
+	}
+}
+
+func TestNormalizeTSETMCContentMatchesPythonCompatibilityAndPersianNormalization(t *testing.T) {
+	left := normalizeTSETMCContent("Ａ متن  معاملاتي‌   خودرو‍")
+	right := normalizeTSETMCContent("A متن معاملاتی خودرو")
+	if left != right {
+		t.Fatalf("normalization mismatch: %q != %q", left, right)
 	}
 }
 
@@ -201,8 +355,8 @@ func TestTSETMCCollectorTreatsNullCursorAsMissingButEmptyArrayAsEstablished(t *t
 		t.Fatal(err)
 	}
 	first := collector.Poll(ctx)
-	if first.NewMessages != 0 {
-		t.Fatalf("JSON null cursor must baseline, got %#v", first)
+	if first.NewMessages != 1 || first.DeliveriesQueued != 1 {
+		t.Fatalf("JSON null cursor must establish a baseline and still deliver recent notices: %#v", first)
 	}
 
 	if err := store.SetGlobalState(ctx, tsetmcSeenStatePrefix+"88", []string{}); err != nil {
