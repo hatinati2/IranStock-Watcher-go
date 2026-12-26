@@ -416,7 +416,6 @@ func TestUserBotServiceHealthAlertsAfterGraceAndResolvesOnRecovery(t *testing.T)
 	}
 }
 
-
 func TestUserBotServiceHealthDoesNotAlertAfterIntentionalStop(t *testing.T) {
 	ctx := context.Background()
 	store := openAlertStore(t)
