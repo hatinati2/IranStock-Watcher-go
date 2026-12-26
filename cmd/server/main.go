@@ -116,7 +116,7 @@ func main() {
 		Status: func(ctx context.Context) (managementalerts.UserBotStatus, error) {
 			status := userBotManager.Status(ctx)
 			return managementalerts.UserBotStatus{
-				Active: status.Active, Enabled: status.Enabled, LastError: status.LastError,
+				Active: status.Active, Enabled: status.Enabled, Expected: status.Expected, LastError: status.LastError,
 			}, nil
 		},
 		LogsAfter: func(ctx context.Context, afterID int64, limit int) (managementalerts.UserBotLogBatch, error) {
