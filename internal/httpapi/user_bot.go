@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,6 +142,18 @@ form{margin:0}.section-note{font-size:12px;color:#77869a;line-height:2}
 {{end}}
 </section>
 
+<section class="card"><h2>پشتیبان کاربران و واچ‌لیست شخصی</h2>
+<p class="section-note">فایل JSON فقط شناسه و مشخصات کاربران و نمادهای انتخابی آن‌ها را نگه می‌دارد. توکن، تنظیمات ربات، عضویت ذخیره‌شده، وضعیت مکالمه، تاریخچه پیام‌ها و صف ارسال وارد فایل نمی‌شوند.</p>
+<div class="actions"><a href="{{.BasePath}}/user-bot/backup">دریافت پشتیبان کاربران (JSON)</a></div>
+<form method="post" action="{{.BasePath}}/user-bot/restore" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{.CSRFToken}}">
+<label for="user-bot-backup-file">بازیابی فایل پشتیبان JSON</label>
+<input id="user-bot-backup-file" type="file" name="backup_file" accept=".json,application/json" required>
+<p class="section-note">برای جلوگیری از تداخل با صف‌ها، پیش از بازیابی ربات کاربران را متوقف کن. بازیابی فقط وقتی پردازش ربات متوقف باشد انجام می‌شود؛ کاربران و واچ‌لیست‌های موجود در فایل ادغام می‌شوند، کاربران دیگر مقصد حفظ می‌شوند و عضویت کاربران واردشده باید دوباره بررسی شود. حداکثر اندازه فایل ۱۰ مگابایت است.</p>
+<button class="primary" type="submit" {{if .Status.Active}}disabled{{end}}>اعتبارسنجی و بازیابی کاربران</button>
+</form>
+</section>
+
 <section class="card"><h3>رفتار ربات</h3>
 <p>ربات مستقل از واچ‌لیست مدیر فعالیت می‌کند. کاربر در گفت‌وگوی خصوصی با /start وارد می‌شود؛ عضویت کانال بررسی می‌شود؛ سپس می‌تواند نمادهای شخصی را با جست‌وجوی TSETMC اضافه یا حذف کند.</p>
 <p class="section-note">اعلان‌های بازار و پیام‌های دستی مدیریتی در دیتابیس مستقل صف می‌شوند؛ ارسال دستی فقط برای کاربران با عضویت تأییدنشده است. پراکسی تونلی در این نسخه فعال نمی‌شود.</p>
@@ -185,6 +199,10 @@ func (s *Server) userBotSettingsGET(w http.ResponseWriter, r *http.Request) {
 		data.Notice = "پیام دستی برای کاربران تأییدنشده در صف قرار گرفت؛ نتیجه را در همین صفحه پیگیری کن."
 	case "broadcast_empty":
 		data.Error = "در حال حاضر کاربری با عضویت تأییدنشده برای ارسال وجود ندارد."
+	case "restored":
+		users, _ := strconv.Atoi(r.URL.Query().Get("users"))
+		symbols, _ := strconv.Atoi(r.URL.Query().Get("symbols"))
+		data.Notice = fmt.Sprintf("بازیابی انجام شد: %d کاربر و %d انتخاب نماد. کاربران برای بررسی دوباره عضویت کانال باید /start را در ربات بفرستند؛ نمادهای انتخابی آن‌ها حفظ شده‌اند.", users, symbols)
 	}
 	renderUserBotPage(w, data, http.StatusOK)
 }

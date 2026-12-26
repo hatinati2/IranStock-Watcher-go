@@ -102,6 +102,8 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("GET "+basePath+"/alerts", s.alertsGET)
 
 	s.mux.HandleFunc("GET "+basePath+"/user-bot/settings", s.userBotSettingsGET)
+	s.mux.HandleFunc("GET "+basePath+"/user-bot/backup", s.userBotBackupGET)
+	s.mux.HandleFunc("POST "+basePath+"/user-bot/restore", s.userBotRestorePOST)
 	s.mux.HandleFunc("GET "+basePath+"/user-bot/users", s.userBotUsersGET)
 	s.mux.HandleFunc("GET "+basePath+"/user-bot/logs", s.userBotLogsGET)
 	s.mux.HandleFunc("POST "+basePath+"/user-bot/settings", s.userBotSettingsPOST)
@@ -197,6 +199,9 @@ func (s *Server) Handler() http.Handler {
 			maxBody := int64(64 << 10)
 			if r.URL.Path == s.basePath+"/backup/import" {
 				maxBody = maxBackupUpload
+			}
+			if r.URL.Path == s.basePath+"/user-bot/restore" {
+				maxBody = userBotBackupUploadLimit
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 			var parseErr error
