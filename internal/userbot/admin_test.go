@@ -66,7 +66,7 @@ func TestAdminUserAndLogOverviewsAreReadOnlyAndFilterable(t *testing.T) {
 		strings.Contains(logs.Logs[0].Details, "never-display-this") {
 		t.Fatalf("log privacy policy not applied: %#v", logs.Logs[0])
 	}
-	if _, err := store.WriteStructuredLog(ctx, StructuredLog{Level: "TRACE"}); err == nil {
+	if err := store.WriteStructuredLog(ctx, StructuredLog{Level: "TRACE"}); err == nil {
 		t.Fatal("invalid log level was accepted")
 	}
 
