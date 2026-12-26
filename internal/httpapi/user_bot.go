@@ -11,11 +11,17 @@ import (
 )
 
 type userBotPageData struct {
-	BasePath  string
-	CSRFToken string
-	Status    userbot.Status
-	Error     string
-	Notice    string
+	BasePath        string
+	CSRFToken       string
+	Status          userbot.Status
+	Statistics       userbot.DeliveryStatistics
+	ManualBroadcast  userbot.ManualBroadcastOverview
+	CodalStats       userbot.DeliveryCounts
+	TSETMCStats      userbot.DeliveryCounts
+	TSETMCStateStats userbot.DeliveryCounts
+	BotStats         userbot.DeliveryCounts
+	Error           string
+	Notice          string
 }
 
 var userBotPage = template.Must(template.New("user-bot-settings").Parse(`<!doctype html>
@@ -30,7 +36,8 @@ nav{display:flex;gap:14px;flex-wrap:wrap}a{color:#1f4d86}.card{background:#fff;b
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.stat{background:#f7f9fc;padding:14px;border-radius:9px}
 .stat strong{display:block;font-size:19px;margin-top:5px}.ok{color:#17663a}.muted{color:#77869a;font-size:12px}
 label{display:block;margin:10px 0 5px;font-weight:bold;font-size:13px}
-input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd4e1;border-radius:8px;font:inherit}
+input,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd4e1;border-radius:8px;font:inherit}
+textarea{resize:vertical;min-height:120px}
 button{padding:9px 16px;border:1px solid #cbd4e1;border-radius:8px;background:#fff;font:inherit;cursor:pointer}
 .primary{background:#1f4d86;color:#fff;border-color:#1f4d86}.danger{color:#9e2525}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.msg{padding:10px 12px;border-radius:8px;margin:12px 0}
@@ -82,9 +89,60 @@ form{margin:0}.section-note{font-size:12px;color:#77869a;line-height:2}
 <p class="section-note">این آزمون متدهای getMe و getChatMember را اجرا می‌کند و بررسی می‌کند ربات در کانال اجباری مدیر یا سازنده باشد؛ پیام آزمایشی ارسال نمی‌شود.</p>
 <form method="post" action="{{.BasePath}}/user-bot/test"><input type="hidden" name="csrf" value="{{.CSRFToken}}"><button>آزمایش اتصال و دسترسی مدیر کانال</button></form>
 </section>
+<section class="card">
+<h2>آمار ارسال پیام‌های ربات مستقل</h2>
+<div class="grid">
+<div class="stat">ارسال موفق<strong>{{.Statistics.Total.Sent}}</strong></div>
+<div class="stat">ناموفق نهایی<strong>{{.Statistics.Total.Failed}}</strong></div>
+<div class="stat">موفق امروز<strong>{{.Statistics.Total.TodaySent}}</strong></div>
+<div class="stat">ناموفق امروز<strong>{{.Statistics.Total.TodayFailed}}</strong></div>
+</div>
+<table style="width:100%;border-collapse:collapse;margin-top:12px">
+<thead><tr><th>نوع پیام</th><th>موفق</th><th>ناموفق</th><th>امروز</th><th>در انتظار</th></tr></thead>
+<tbody>
+<tr><td>اطلاعیه‌های کدال</td><td>{{.CodalStats.Sent}}</td><td>{{.CodalStats.Failed}}</td><td>{{.CodalStats.TodaySent}}</td><td>{{.CodalStats.Pending}}</td></tr>
+<tr><td>پیام‌های ناظر TSETMC</td><td>{{.TSETMCStats.Sent}}</td><td>{{.TSETMCStats.Failed}}</td><td>{{.TSETMCStats.TodaySent}}</td><td>{{.TSETMCStats.Pending}}</td></tr>
+<tr><td>تغییر وضعیت نمادها</td><td>{{.TSETMCStateStats.Sent}}</td><td>{{.TSETMCStateStats.Failed}}</td><td>{{.TSETMCStateStats.TodaySent}}</td><td>{{.TSETMCStateStats.Pending}}</td></tr>
+<tr><td>پاسخ‌های عادی ربات</td><td>{{.BotStats.Sent}}</td><td>{{.BotStats.Failed}}</td><td>{{.BotStats.TodaySent}}</td><td>{{.BotStats.Pending}}</td></tr>
+</tbody></table>
+<p class="section-note">آمار روزانه بر اساس زمان تهران محاسبه می‌شود. خطاهای موقت که دوباره تلاش می‌شوند هنوز ناموفق نهایی نیستند.</p>
+</section>
+
+<section class="card">
+<h2>ارسال پیام دستی به کاربران با عضویت تأییدنشده</h2>
+<p>این پیام متنی فقط برای کاربرانی فرستاده می‌شود که ربات را Start کرده‌اند اما عضویت کانال آن‌ها تأیید نشده است. کاربران تأییدشده و حساب‌های مسدودشده گیرنده نیستند؛ این قابلیت عضویت یا واچ‌لیست کسی را تغییر نمی‌دهد.</p>
+<div class="grid">
+<div class="stat">تعداد گیرندگان فعلی<strong>{{.ManualBroadcast.UnverifiedCount}}</strong></div>
+<div class="stat">وضعیت ارسال قبلی<strong>{{if .ManualBroadcast.Active}}در صف یا در حال ارسال{{else}}بدون ارسال فعال{{end}}</strong></div>
+</div>
+{{if not .ManualBroadcast.Available}}
+<p class="section-note">دیتابیس مستقل ربات هنوز در دسترس نیست؛ پس از راه‌اندازی ربات این بخش فعال می‌شود.</p>
+{{else}}
+<form method="post" action="{{.BasePath}}/user-bot/manual-broadcast" onsubmit="return confirm('این پیام برای {{.ManualBroadcast.UnverifiedCount}} کاربر در صف قرار می‌گیرد. ادامه می‌دهی؟')">
+<input type="hidden" name="csrf" value="{{.CSRFToken}}">
+<label for="manual-message">متن پیام</label>
+<textarea id="manual-message" name="manual_message" rows="5" maxlength="4096" required placeholder="متن یادآوری یا راهنمای موردنظر را بنویس..."></textarea>
+<p class="section-note">حداکثر ۴۰۹۶ نویسه؛ ارسال‌ها از صف پایدار و با فاصلهٔ امن انجام می‌شوند. با بستن صفحه یا راه‌اندازی مجدد سرویس، صف حذف نمی‌شود.</p>
+<button class="primary" type="submit" {{if or (not .Status.Ready) (not .Status.Active) .ManualBroadcast.Active (eq .ManualBroadcast.UnverifiedCount 0)}}disabled{{end}}>ثبت پیام در صف ارسال</button>
+</form>
+{{if not .Status.Active}}<p class="section-note">برای ثبت ارسال دستی، ابتدا سرویس ربات کاربران را روشن کن.</p>{{else if .ManualBroadcast.Active}}<p class="section-note">تا پایان ارسال قبلی، کمپین جدید ثبت نمی‌شود.</p>{{end}}
+{{if .ManualBroadcast.Broadcasts}}
+<h3>وضعیت ارسال‌های دستی اخیر</h3>
+<table style="width:100%;border-collapse:collapse">
+<thead><tr><th>شناسه</th><th>زمان ثبت</th><th>گیرندگان</th><th>موفق</th><th>ناموفق</th><th>در صف</th><th>وضعیت</th></tr></thead>
+<tbody>
+{{range .ManualBroadcast.Broadcasts}}
+<tr><td>{{.ID}}</td><td>{{.CreatedAt}}</td><td>{{.TargetCount}}</td><td>{{.SentCount}}</td><td>{{.FailedCount}}</td><td>{{.PendingCount}}</td>
+<td>{{if eq .Status "queued"}}در صف{{else if eq .Status "sending"}}در حال ارسال{{else if eq .Status "completed"}}تکمیل‌شده{{else}}تکمیل با خطا{{end}}</td></tr>
+{{end}}
+</tbody></table>
+{{end}}
+{{end}}
+</section>
+
 <section class="card"><h3>رفتار ربات</h3>
 <p>ربات مستقل از واچ‌لیست مدیر فعالیت می‌کند. کاربر در گفت‌وگوی خصوصی با /start وارد می‌شود؛ عضویت کانال بررسی می‌شود؛ سپس می‌تواند نمادهای شخصی را با جست‌وجوی TSETMC اضافه یا حذف کند.</p>
-<p class="section-note">این مرحله هستهٔ گفت‌وگو، بررسی عضویت و مدیریت نمادهای شخصی را پوشش می‌دهد. جمع‌آوری و ارسال اعلان‌های شخصی TSETMC/کدال، گزارش کاربران و لاگ‌ها و ارسال دستی مدیریتی در مراحل بعدی تطبیق همین قابلیت قرار دارند. پراکسی تونلی در این نسخه فعال نمی‌شود.</p>
+<p class="section-note">اعلان‌های بازار و پیام‌های دستی مدیریتی در دیتابیس مستقل صف می‌شوند؛ ارسال دستی فقط برای کاربران با عضویت تأییدنشده است. پراکسی تونلی در این نسخه فعال نمی‌شود.</p>
 </section>
 </main></body></html>`))
 
@@ -99,7 +157,15 @@ func (s *Server) userBotSettingsGET(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := s.userBot.Status(r.Context())
-	data := userBotPageData{BasePath: s.basePath, CSRFToken: current.CSRFToken, Status: status}
+	overview, overviewErr := s.userBot.AdminOverview(r.Context())
+	data := userBotPageData{
+		BasePath: s.basePath, CSRFToken: current.CSRFToken, Status: status,
+		Statistics: overview.Statistics, ManualBroadcast: overview.ManualBroadcast,
+	}
+	applyUserBotAdminOverview(&data, overview)
+	if overviewErr != nil {
+		data.Error = "خواندن آمار یا وضعیت ارسال‌های دستی ربات ناموفق بود."
+	}
 	switch r.URL.Query().Get("result") {
 	case "saved":
 		data.Notice = "تنظیمات ربات مستقل ذخیره شد؛ برای اعمال تغییرات در پردازش فعال، سرویس را راه‌اندازی مجدد کن."
@@ -115,6 +181,10 @@ func (s *Server) userBotSettingsGET(w http.ResponseWriter, r *http.Request) {
 		data.Notice = "شروع خودکار ربات غیرفعال شد."
 	case "tested":
 		data.Notice = "توکن معتبر است و دسترسی Administrator کانال تأیید شد."
+	case "broadcast_queued":
+		data.Notice = "پیام دستی برای کاربران تأییدنشده در صف قرار گرفت؛ نتیجه را در همین صفحه پیگیری کن."
+	case "broadcast_empty":
+		data.Error = "در حال حاضر کاربری با عضویت تأییدنشده برای ارسال وجود ندارد."
 	}
 	renderUserBotPage(w, data, http.StatusOK)
 }
@@ -215,4 +285,48 @@ func renderUserBotPage(w http.ResponseWriter, data userBotPageData, status int) 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_ = userBotPage.Execute(w, data)
+}
+
+
+func (s *Server) userBotManualBroadcastPOST(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.sessions.load(r)
+	if !ok || !current.Authenticated {
+		http.Redirect(w, r, s.basePath+"/login", http.StatusSeeOther)
+		return
+	}
+	if s.userBot == nil {
+		http.Error(w, "مدیریت ربات کاربران پیکربندی نشده است.", http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "فرم ارسال دستی نامعتبر یا بیش از حد بزرگ است.", http.StatusBadRequest)
+		return
+	}
+	_, count, err := s.userBot.CreateManualUnverifiedBroadcast(r.Context(), r.FormValue("manual_message"))
+	if err != nil {
+		overview, _ := s.userBot.AdminOverview(r.Context())
+		data := userBotPageData{
+			BasePath: s.basePath, CSRFToken: current.CSRFToken,
+			Status: s.userBot.Status(r.Context()), Error: err.Error(),
+		}
+		applyUserBotAdminOverview(&data, overview)
+		renderUserBotPage(w, data, http.StatusBadRequest)
+		return
+	}
+	result := "broadcast_queued"
+	if count <= 0 {
+		result = "broadcast_empty"
+	}
+	http.Redirect(w, r, s.basePath+"/user-bot/settings?result="+result, http.StatusSeeOther)
+}
+
+
+func applyUserBotAdminOverview(data *userBotPageData, overview userbot.UserBotAdminOverview) {
+	data.Statistics = overview.Statistics
+	data.ManualBroadcast = overview.ManualBroadcast
+	data.CodalStats = overview.Statistics.Categories["codal"]
+	data.TSETMCStats = overview.Statistics.Categories["tsetmc"]
+	data.TSETMCStateStats = overview.Statistics.Categories["tsetmc_state"]
+	data.BotStats = overview.Statistics.Categories["bot"]
 }

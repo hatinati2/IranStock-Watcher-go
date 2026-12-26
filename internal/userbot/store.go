@@ -146,6 +146,27 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
 		"CREATE INDEX IF NOT EXISTS idx_user_bot_deliveries_pending ON user_bot_deliveries(status,next_attempt)",
 		"CREATE INDEX IF NOT EXISTS idx_user_bot_deliveries_sent_at ON user_bot_deliveries(sent_at)",
+		"CREATE TABLE IF NOT EXISTS user_bot_manual_broadcasts (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT NOT NULL, " +
+			"target TEXT NOT NULL DEFAULT 'unverified_membership' CHECK(target='unverified_membership'), " +
+			"status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','sending','completed','completed_with_errors')), " +
+			"target_count INTEGER NOT NULL DEFAULT 0, " +
+			"created_at TEXT NOT NULL, completed_at TEXT NOT NULL DEFAULT '')",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_user_bot_manual_broadcast_single_active " +
+			"ON user_bot_manual_broadcasts(target) WHERE status IN ('queued','sending')",
+		"CREATE TABLE IF NOT EXISTS user_bot_manual_broadcast_deliveries (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, " +
+			"telegram_user_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, " +
+			"status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sent','failed')), " +
+			"attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL DEFAULT 0, " +
+			"last_error TEXT NOT NULL DEFAULT '', sent_at TEXT NOT NULL DEFAULT '', " +
+			"UNIQUE(broadcast_id,telegram_user_id), " +
+			"FOREIGN KEY(broadcast_id) REFERENCES user_bot_manual_broadcasts(id) ON DELETE CASCADE, " +
+			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_manual_delivery_pending " +
+			"ON user_bot_manual_broadcast_deliveries(status,next_attempt,id)",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_manual_broadcasts_recent " +
+			"ON user_bot_manual_broadcasts(id DESC)",
 		"CREATE TABLE IF NOT EXISTS user_bot_bot_sends (" +
 			"id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL CHECK(status IN ('sent','failed')), " +
 			"occurred_at TEXT NOT NULL, error_type TEXT NOT NULL DEFAULT '')",

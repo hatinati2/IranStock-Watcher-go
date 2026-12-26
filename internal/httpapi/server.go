@@ -104,6 +104,7 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("GET "+basePath+"/user-bot/settings", s.userBotSettingsGET)
 	s.mux.HandleFunc("POST "+basePath+"/user-bot/settings", s.userBotSettingsPOST)
 	s.mux.HandleFunc("POST "+basePath+"/user-bot/test", s.userBotTestPOST)
+	s.mux.HandleFunc("POST "+basePath+"/user-bot/manual-broadcast", s.userBotManualBroadcastPOST)
 	s.mux.HandleFunc("POST "+basePath+"/user-bot/service/{action}", s.userBotServicePOST)
 	s.mux.HandleFunc("POST "+basePath+"/alerts/save", s.alertsSavePOST)
 	s.mux.HandleFunc("POST "+basePath+"/alerts/test", s.alertsTestPOST)

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -107,5 +108,56 @@ func TestUserBotServiceEnableAndDisablePersistAutostartState(t *testing.T) {
 		if status.Enabled != test.want {
 			t.Fatalf("after %s enabled=%v, want %v", test.action, status.Enabled, test.want)
 		}
+	}
+}
+
+
+func TestUserBotManualBroadcastPageShowsIndependentQueueAndRequiresActiveService(t *testing.T) {
+	server := newTestServer(t, "/panel")
+	dbPath := filepath.Join(t.TempDir(), "user-bot.sqlite3")
+	store, err := userbot.OpenStore(context.Background(), dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertUser(context.Background(), userbot.User{TelegramUserID: 93001, ChatID: 93001}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := userbot.NewManager(
+		server.store, filepath.Join(t.TempDir(), "user-bot.env"), dbPath,
+		marketdata.NewTSETMCClient(nil, ""),
+	)
+	if _, err := manager.SaveConfig(userbot.ConfigInput{
+		Token: "123456:manualBroadcastTestToken_123456",
+		RequiredChannel: "@market_channel",
+		JoinURL: "https://t.me/market_channel",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	server.SetUserBotManager(manager)
+	cookie, csrf := loginTestAdmin(t, server)
+
+	get := httptest.NewRequest(http.MethodGet, "/panel/user-bot/settings", nil)
+	get.AddCookie(cookie)
+	getResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(getResponse, get)
+	if getResponse.Code != http.StatusOK ||
+		!strings.Contains(getResponse.Body.String(), "ارسال پیام دستی به کاربران با عضویت تأییدنشده") ||
+		!strings.Contains(getResponse.Body.String(), "تعداد گیرندگان فعلی") {
+		t.Fatalf("manual broadcast admin page status=%d body=%s", getResponse.Code, getResponse.Body.String())
+	}
+
+	form := url.Values{"csrf": {csrf}, "manual_message": {"یادآوری عضویت"}}
+	post := httptest.NewRequest(http.MethodPost, "/panel/user-bot/manual-broadcast", strings.NewReader(form.Encode()))
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	post.AddCookie(cookie)
+	postResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(postResponse, post)
+	if postResponse.Code != http.StatusBadRequest ||
+		!strings.Contains(postResponse.Body.String(), "ابتدا سرویس ربات کاربران را روشن کن") {
+		t.Fatalf("manual broadcast POST while service inactive status=%d body=%s", postResponse.Code, postResponse.Body.String())
 	}
 }

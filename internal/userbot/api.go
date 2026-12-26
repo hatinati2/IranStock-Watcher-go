@@ -223,7 +223,7 @@ func (a *API) GetUpdates(ctx context.Context, offset int64) ([]Update, error) {
 }
 
 func (a *API) SendMessage(ctx context.Context, chatID int64, text string, markup *ReplyMarkup) (int64, error) {
-	payload := map[string]any{"chat_id": chatID, "text": truncateRunes(text, 3900)}
+	payload := map[string]any{"chat_id": chatID, "text": truncateRunes(text, 4096)}
 	if markup != nil {
 		payload["reply_markup"] = markup
 	}

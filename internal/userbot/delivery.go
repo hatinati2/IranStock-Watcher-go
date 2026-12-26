@@ -277,6 +277,9 @@ func (b *Bot) runDeliveryWorker(ctx context.Context) {
 		if _, err := b.DispatchPending(ctx, userBotDeliveryBatchLimit); err != nil && ctx.Err() == nil {
 			b.logger.Error("user-bot delivery dispatch cycle failed", "error_type", fmt.Sprintf("%T", err))
 		}
+		if _, err := b.DispatchManualBroadcasts(ctx, 5); err != nil && ctx.Err() == nil {
+			b.logger.Error("user-bot manual broadcast dispatch cycle failed", "error_type", fmt.Sprintf("%T", err))
+		}
 		if !waitContext(ctx, userBotDeliveryPollInterval) {
 			return
 		}
@@ -289,4 +292,98 @@ func maskUserID(userID int64) string {
 		return "***"
 	}
 	return "***" + value[len(value)-4:]
+}
+
+
+type ManualBroadcastSummary struct {
+	Checked  int
+	Sent     int
+	Retrying int
+	Failed   int
+}
+
+func (b *Bot) DispatchManualBroadcasts(ctx context.Context, limit int) (ManualBroadcastSummary, error) {
+	b.deliveryMu.Lock()
+	defer b.deliveryMu.Unlock()
+
+	summary := ManualBroadcastSummary{}
+	deliveries, err := b.store.GetPendingManualBroadcastDeliveries(ctx, limit, time.Now())
+	if err != nil {
+		return summary, err
+	}
+	api := b.deliveryAPIClient()
+	for _, item := range deliveries {
+		if ctx.Err() != nil {
+			break
+		}
+		summary.Checked++
+		correlationID := fmt.Sprintf("manual-broadcast-%d-%d", item.BroadcastID, item.DeliveryID)
+		_, sendErr := api.SendMessage(ctx, item.ChatID, item.Message, nil)
+		if sendErr != nil {
+			errorCode, retryAfter, transient := deliveryErrorCode(sendErr)
+			attempt := item.Attempts + 1
+			delay := deliveryRetryDelay(attempt, retryAfter)
+			maxAttempts := 1
+			if transient {
+				maxAttempts = userBotDeliveryMaxAttempts
+			}
+			errorLabel := fmt.Sprintf("Telegram manual broadcast error (%d).", errorCode)
+			if errorCode == 0 {
+				errorLabel = fmt.Sprintf("Telegram manual broadcast error (%T).", sendErr)
+			}
+			status, attempts, retryErr := b.store.RetryManualBroadcastDelivery(
+				ctx, item.DeliveryID, errorLabel, delay, maxAttempts, time.Now(),
+			)
+			if retryErr != nil {
+				return summary, retryErr
+			}
+			if status == "pending" {
+				summary.Retrying++
+			} else if status == "failed" {
+				summary.Failed++
+			}
+			level := slog.LevelWarn
+			if status == "failed" {
+				level = slog.LevelError
+			}
+			b.logger.Log(ctx, level, "user-bot manual broadcast delivery failed",
+				"broadcast_id", item.BroadcastID,
+				"delivery_id", item.DeliveryID,
+				"correlation_id", correlationID,
+				"user", maskUserID(item.TelegramUserID),
+				"status", status,
+				"attempt", attempts,
+				"retry_delay_seconds", delay.Seconds(),
+				"error_code", errorCode,
+				"error_type", fmt.Sprintf("%T", sendErr))
+		} else {
+			marked, markErr := b.store.MarkManualBroadcastDeliverySent(ctx, item.DeliveryID, time.Now())
+			if markErr != nil {
+				return summary, markErr
+			}
+			if marked {
+				summary.Sent++
+				b.logger.Info("user-bot manual broadcast delivery sent",
+					"broadcast_id", item.BroadcastID,
+					"delivery_id", item.DeliveryID,
+					"correlation_id", correlationID,
+					"user", maskUserID(item.TelegramUserID))
+			}
+			if !waitContext(ctx, userBotDeliverySendGap) {
+				break
+			}
+		}
+	}
+	if summary.Checked > 0 {
+		level := slog.LevelInfo
+		if summary.Failed > 0 {
+			level = slog.LevelWarn
+		}
+		b.logger.Log(ctx, level, "user-bot manual broadcast dispatch cycle completed",
+			"checked", summary.Checked,
+			"sent", summary.Sent,
+			"retrying", summary.Retrying,
+			"failed", summary.Failed)
+	}
+	return summary, nil
 }
