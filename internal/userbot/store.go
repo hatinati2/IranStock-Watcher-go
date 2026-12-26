@@ -137,6 +137,9 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 			"external_id TEXT NOT NULL, ins_code TEXT NOT NULL, symbol TEXT NOT NULL, title TEXT NOT NULL, " +
 			"body TEXT NOT NULL DEFAULT '', published_at TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', " +
 			"published_epoch REAL, created_at TEXT NOT NULL, UNIQUE(source,external_id))",
+		"CREATE INDEX IF NOT EXISTS idx_user_bot_tsetmc_content_lookup " +
+			"ON user_bot_messages(ins_code,published_epoch) " +
+			"WHERE source='tsetmc' AND published_epoch IS NOT NULL",
 		"CREATE TABLE IF NOT EXISTS user_bot_deliveries (" +
 			"id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER NOT NULL, telegram_user_id INTEGER NOT NULL, " +
 			"status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sent','failed','skipped')), " +
@@ -483,13 +486,58 @@ func (s *Store) EnqueueMarketMessageAt(ctx context.Context, message MarketMessag
 		eventEpoch = *message.PublishedEpoch
 		published = eventEpoch
 	}
+	messageTitle := truncateUserValue(message.Title, 1000)
+	messageBody := truncateUserValue(message.Body, 3000)
+
+	if message.Source == "tsetmc" && message.PublishedEpoch != nil {
+		// TSETMC may reissue the same notice with a different external ID.
+		// Treat matching instrument + near-identical publication second +
+		// normalized title/body as the durable content identity.
+		rows, err := tx.QueryContext(ctx,
+			"SELECT title,body FROM user_bot_messages "+
+				"WHERE source='tsetmc' AND ins_code=? AND published_epoch BETWEEN ? AND ?",
+			message.InsCode, eventEpoch-2, eventEpoch+2,
+		)
+		if err != nil {
+			return false, 0, fmt.Errorf("find possible reissued TSETMC notice: %w", err)
+		}
+		normalizedTitle := normalizeTSETMCContent(messageTitle)
+		normalizedBody := normalizeTSETMCContent(messageBody)
+		duplicate := false
+		for rows.Next() {
+			var existingTitle, existingBody string
+			if err := rows.Scan(&existingTitle, &existingBody); err != nil {
+				_ = rows.Close()
+				return false, 0, fmt.Errorf("scan possible reissued TSETMC notice: %w", err)
+			}
+			if normalizeTSETMCContent(existingTitle) == normalizedTitle &&
+				normalizeTSETMCContent(existingBody) == normalizedBody {
+				duplicate = true
+				break
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return false, 0, fmt.Errorf("iterate possible reissued TSETMC notices: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return false, 0, fmt.Errorf("close possible reissued TSETMC notices: %w", err)
+		}
+		if duplicate {
+			if err := tx.Commit(); err != nil {
+				return false, 0, fmt.Errorf("commit duplicate TSETMC notice check: %w", err)
+			}
+			return false, 0, nil
+		}
+	}
+
 	inserted, err := tx.ExecContext(ctx,
 		"INSERT OR IGNORE INTO user_bot_messages("+
 			"source,external_id,ins_code,symbol,title,body,published_at,url,published_epoch,created_at) "+
 			"VALUES(?,?,?,?,?,?,?,?,?,?)",
 		message.Source, message.ExternalID, message.InsCode,
-		truncateUserValue(message.Symbol, 64), truncateUserValue(message.Title, 1000),
-		truncateUserValue(message.Body, 3000), truncateUserValue(message.PublishedAt, 64),
+		truncateUserValue(message.Symbol, 64), messageTitle,
+		messageBody, truncateUserValue(message.PublishedAt, 64),
 		truncateUserValue(message.URL, 1000), published, now.Format(time.RFC3339Nano),
 	)
 	if err != nil {

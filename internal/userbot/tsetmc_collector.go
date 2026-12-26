@@ -58,8 +58,8 @@ func NewTSETMCCollector(store *Store, source TSETMCMessageSource, logger *slog.L
 }
 
 // Poll mirrors user_bot.market_data.UserMarketCollector.poll_tsetmc:
-// first successful reads seed per-instrument cursors; only later unseen
-// messages are stored and queued for users subscribed before publication.
+// cursors suppress old history, while recent notices remain eligible on the
+// initial scan and are reconsidered during recovery until durably stored.
 func (c *TSETMCCollector) Poll(ctx context.Context) TSETMCCollectionSummary {
 	started := time.Now()
 	summary := TSETMCCollectionSummary{}
@@ -154,6 +154,8 @@ func (c *TSETMCCollector) processInstrumentMessages(
 	currentIDs := make([]string, 0, len(messages))
 	currentIDSet := make(map[string]struct{}, len(messages))
 	pending := make([]tsetmcPendingMessage, 0)
+	nowEpoch := float64(time.Now().UnixNano()) / float64(time.Second)
+	recentCutoffEpoch := nowEpoch - maxUserBotNotificationAge.Seconds()
 	for index, item := range messages {
 		externalID := item.ExternalID()
 		if externalID == "" {
@@ -164,14 +166,22 @@ func (c *TSETMCCollector) processInstrumentMessages(
 			currentIDSet[externalID] = struct{}{}
 			currentIDs = append(currentIDs, externalID)
 		}
-		if !hasPrevious {
-			continue
-		}
-		if _, exists := seen[externalID]; exists {
-			continue
-		}
-		seen[externalID] = struct{}{}
 		publication := parseTSETMCMessagePublication(item)
+		isRecentNotice := publication.epoch != nil &&
+			*publication.epoch >= recentCutoffEpoch && *publication.epoch <= nowEpoch+300
+		_, previouslySeen := seen[externalID]
+		if previouslySeen && !isRecentNotice {
+			continue
+		}
+		if !hasPrevious && !isRecentNotice {
+			// Establish the history baseline without delivering old or undated
+			// rows, but do not discard notices still inside the normal age window.
+			seen[externalID] = struct{}{}
+			continue
+		}
+		// The cursor is not a delivery ledger: a previous scan may have marked
+		// a recent ID seen before its message row was safely persisted.
+		seen[externalID] = struct{}{}
 		pending = append(pending, tsetmcPendingMessage{
 			externalID: externalID,
 			message:    item,
