@@ -112,6 +112,29 @@ func main() {
 
 	deliveryWorker := telegram.NewWorker(database, nil, logger)
 	alertWorker := managementalerts.New(database, nil, logger)
+	alertWorker.SetUserBotMonitor(managementalerts.UserBotMonitor{
+		Status: func(ctx context.Context) (managementalerts.UserBotStatus, error) {
+			status := userBotManager.Status(ctx)
+			return managementalerts.UserBotStatus{
+				Active: status.Active, Enabled: status.Enabled, LastError: status.LastError,
+			}, nil
+		},
+		LogsAfter: func(ctx context.Context, afterID int64, limit int) (managementalerts.UserBotLogBatch, error) {
+			available, latestID, entries, err := userBotManager.AlertLogsAfter(ctx, afterID, limit)
+			if err != nil {
+				return managementalerts.UserBotLogBatch{}, err
+			}
+			batch := managementalerts.UserBotLogBatch{Available: available, LatestID: latestID}
+			for _, entry := range entries {
+				batch.Logs = append(batch.Logs, managementalerts.UserBotLog{
+					ID: entry.ID, Timestamp: entry.Timestamp, Level: entry.Level,
+					Component: entry.Component, Event: entry.Event, Result: entry.Result,
+					UserRefMasked: entry.UserRefMasked, Details: entry.Details,
+				})
+			}
+			return batch, nil
+		},
+	})
 	api.SetBackupTelegramAlertReporter(alertWorker)
 
 	var workers sync.WaitGroup
