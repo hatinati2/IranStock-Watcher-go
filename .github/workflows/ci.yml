@@ -25,6 +25,24 @@ jobs:
       - name: Check shell syntax
         run: bash -n install.sh update.sh uninstall.sh
 
+      - name: Check installer Go version detection
+        run: |
+          installer_matcher="$(sed -n '/^go_version_is_supported()/,/^}/p' install.sh)"
+          updater_matcher="$(sed -n '/^go_version_is_supported()/,/^}/p' update.sh)"
+          [[ -n "$installer_matcher" && "$installer_matcher" == "$updater_matcher" ]] || {
+            echo "Install/update Go version checks must use the same matcher." >&2
+            exit 1
+          }
+          eval "$installer_matcher"
+          for version in go1.22 go1.22.0 go1.24.13 go2.0.0; do
+            go_version_is_supported "$version" || { echo "Expected supported version: $version" >&2; exit 1; }
+          done
+          for version in go1.21.13 go1.19.13 invalid go1.x; do
+            if go_version_is_supported "$version"; then
+              echo "Unexpectedly accepted Go version: $version" >&2
+              exit 1
+            fi
+          done
       - name: Check formatting
         run: |
           unformatted="$(gofmt -l .)"
