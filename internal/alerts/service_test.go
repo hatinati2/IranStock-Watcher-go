@@ -378,7 +378,7 @@ func TestUserBotServiceHealthAlertsAfterGraceAndResolvesOnRecovery(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	monitor := &fakeUserBotMonitor{available: true, status: UserBotStatus{Active: true, Enabled: true}}
+	monitor := &fakeUserBotMonitor{available: true, status: UserBotStatus{Active: true, Enabled: true, Expected: true}}
 	service := New(store, nil, nil)
 	now := time.Date(2026, 12, 26, 13, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return now }
