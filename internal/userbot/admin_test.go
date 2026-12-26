@@ -1,8 +1,10 @@
 package userbot
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,13 +89,17 @@ func TestPersistentLogHandlerRedactsSensitiveAttributes(t *testing.T) {
 	}
 	defer store.Close()
 
-	logger := userBotLogger("INFO", store)
+	var output bytes.Buffer
+	logger := slog.New(newPersistentLogHandler(store, slog.NewTextHandler(&output, nil)))
 	logger.Error("user-bot Telegram delivery failed",
 		"user_id", int64(987654321),
 		"token", "do-not-persist",
 		"error", errors.New("do-not-persist-error"),
 		"error_type", "telegram_api_error",
 	)
+	if strings.Contains(output.String(), "do-not-persist") {
+		t.Fatalf("console logger leaked a sensitive attribute: %s", output.String())
+	}
 	overview, err := store.GetAdminLogOverview(ctx, AdminLogFilter{})
 	if err != nil {
 		t.Fatal(err)

@@ -379,10 +379,6 @@ func (h *persistentLogHandler) Enabled(ctx context.Context, level slog.Level) bo
 }
 
 func (h *persistentLogHandler) Handle(ctx context.Context, record slog.Record) error {
-	consoleErr := h.console.Handle(ctx, record)
-	if h.store == nil {
-		return consoleErr
-	}
 	details := make(map[string]any)
 	for _, attr := range h.attrs {
 		h.collectAttr(details, attr, h.groups)
@@ -404,6 +400,20 @@ func (h *persistentLogHandler) Handle(ctx context.Context, record slog.Record) e
 		correlationID = fmt.Sprint(value)
 		delete(details, "correlation_id")
 	}
+
+	// Render only sanitized attributes to stderr as well as persisting them.
+	safeRecord := slog.NewRecord(record.Time, record.Level, record.Message, record.PC)
+	for key, value := range details {
+		safeRecord.AddAttrs(slog.Any(key, value))
+	}
+	if userID != "" {
+		safeRecord.AddAttrs(slog.String("user_ref_masked", maskUserBotID(userID)))
+	}
+	if correlationID != "" {
+		safeRecord.AddAttrs(slog.String("correlation_id", correlationID))
+	}
+	consoleErr := h.console.Handle(ctx, safeRecord)
+
 	level, result := "INFO", "ok"
 	switch {
 	case record.Level >= slog.LevelError:
@@ -417,6 +427,9 @@ func (h *persistentLogHandler) Handle(ctx context.Context, record slog.Record) e
 	lower := strings.ToLower(message)
 	if strings.Contains(lower, "delivery sent") || strings.Contains(lower, "broadcast delivery sent") {
 		result = "sent"
+	}
+	if h.store == nil {
+		return consoleErr
 	}
 	persistCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -432,14 +445,12 @@ func (h *persistentLogHandler) Handle(ctx context.Context, record slog.Record) e
 
 func (h *persistentLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	clone := *h
-	clone.console = h.console.WithAttrs(attrs)
 	clone.attrs = append(append([]slog.Attr(nil), h.attrs...), attrs...)
 	return &clone
 }
 
 func (h *persistentLogHandler) WithGroup(name string) slog.Handler {
 	clone := *h
-	clone.console = h.console.WithGroup(name)
 	if name != "" {
 		clone.groups = append(append([]string(nil), h.groups...), name)
 	}
