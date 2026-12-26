@@ -106,7 +106,6 @@ func New(store *storage.Store, client *telegram.Client, logger *slog.Logger) *Se
 	return &Service{store: store, client: client, logger: logger, now: time.Now}
 }
 
-
 func (s *Service) SetUserBotMonitor(monitor UserBotMonitor) {
 	s.monitorMu.Lock()
 	defer s.monitorMu.Unlock()
