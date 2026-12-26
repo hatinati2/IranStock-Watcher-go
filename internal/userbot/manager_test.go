@@ -190,14 +190,14 @@ func TestManagerAlertLogsAfterBaselinesAndReadsOnlyNewSanitizedLogs(t *testing.T
 	}
 	if err := store.WriteStructuredLog(ctx, StructuredLog{
 		Timestamp: time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC),
-		Level: "ERROR", Component: "collector", Event: "old failure", Result: "failed",
+		Level:     "ERROR", Component: "collector", Event: "old failure", Result: "failed",
 		Details: map[string]any{"reason": "old timeout"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.WriteStructuredLog(ctx, StructuredLog{
 		Timestamp: time.Date(2026, 12, 26, 10, 1, 0, 0, time.UTC),
-		Level: "INFO", Component: "bot", Event: "started", Result: "ok",
+		Level:     "INFO", Component: "bot", Event: "started", Result: "ok",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestManagerAlertLogsAfterBaselinesAndReadsOnlyNewSanitizedLogs(t *testing.T
 	defer store.Close()
 	if err := store.WriteStructuredLog(ctx, StructuredLog{
 		Timestamp: time.Date(2026, 12, 26, 10, 2, 0, 0, time.UTC),
-		Level: "CRITICAL", Component: "codal", Event: "poll failed", Result: "failed",
+		Level:     "CRITICAL", Component: "codal", Event: "poll failed", Result: "failed",
 		Details: map[string]any{"reason": "timeout", "api_key": "must-not-leak"},
 	}); err != nil {
 		t.Fatal(err)
