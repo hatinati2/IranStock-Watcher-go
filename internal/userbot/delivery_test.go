@@ -281,28 +281,36 @@ func TestStoreExpiresOldAndPreSubscriptionDeliveries(t *testing.T) {
 		t.Fatalf("expired delivery count=%d; want 1", expired)
 	}
 	var status string
-	if err := store.db.QueryRowContext(ctx,"SELECT status FROM user_bot_deliveries WHERE id=?",deliveryID).Scan(&status); err != nil {
+	if err := store.db.QueryRowContext(ctx, "SELECT status FROM user_bot_deliveries WHERE id=?", deliveryID).Scan(&status); err != nil {
 		t.Fatal(err)
 	}
-	if status!="skipped" {
-		t.Fatalf("stale delivery status=%q; want skipped",status)
+	if status != "skipped" {
+		t.Fatalf("stale delivery status=%q; want skipped", status)
 	}
 }
 
 func TestRecordBotSendAndDeliveryStatistics(t *testing.T) {
 	store, ctx, _ := openDeliveryTestStore(t)
-	now:=time.Now()
-	if err:=store.RecordBotSend(ctx,"sent","",now);err!=nil{t.Fatal(err)}
-	if err:=store.RecordBotSend(ctx,"failed","*userbot.APIError",now);err!=nil{t.Fatal(err)}
-	stats,err:=store.GetDeliveryStatistics(ctx,now)
-	if err!=nil{t.Fatal(err)}
-	if stats.Categories["bot"].Sent!=1 || stats.Categories["bot"].Failed!=1 ||
-		stats.Total.Sent!=1 || stats.Total.Failed!=1 || stats.Timezone!="Asia/Tehran" {
-		t.Fatalf("bot send statistics mismatch: %#v",stats)
+	now := time.Now()
+	if err := store.RecordBotSend(ctx, "sent", "", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordBotSend(ctx, "failed", "*userbot.APIError", now); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := store.GetDeliveryStatistics(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Categories["bot"].Sent != 1 || stats.Categories["bot"].Failed != 1 ||
+		stats.Total.Sent != 1 || stats.Total.Failed != 1 || stats.Timezone != "Asia/Tehran" {
+		t.Fatalf("bot send statistics mismatch: %#v", stats)
 	}
 	var row sql.NullString
-	if err:=store.db.QueryRowContext(ctx,"SELECT error_type FROM user_bot_bot_sends WHERE status='failed'").Scan(&row);err!=nil{t.Fatal(err)}
-	if !row.Valid || row.String!="*userbot.APIError" {
-		t.Fatalf("send error type=%v",row)
+	if err := store.db.QueryRowContext(ctx, "SELECT error_type FROM user_bot_bot_sends WHERE status='failed'").Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	if !row.Valid || row.String != "*userbot.APIError" {
+		t.Fatalf("send error type=%v", row)
 	}
 }

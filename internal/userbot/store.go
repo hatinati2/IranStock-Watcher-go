@@ -146,8 +146,8 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 			"FOREIGN KEY(telegram_user_id) REFERENCES user_bot_users(telegram_user_id) ON DELETE CASCADE)",
 		"CREATE INDEX IF NOT EXISTS idx_user_bot_deliveries_pending ON user_bot_deliveries(status,next_attempt)",
 		"CREATE INDEX IF NOT EXISTS idx_user_bot_deliveries_sent_at ON user_bot_deliveries(sent_at)",
-		"CREATE TABLE IF NOT EXISTS user_bot_bot_sends ("+
-			"id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL CHECK(status IN ('sent','failed')), "+
+		"CREATE TABLE IF NOT EXISTS user_bot_bot_sends (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL CHECK(status IN ('sent','failed')), " +
 			"occurred_at TEXT NOT NULL, error_type TEXT NOT NULL DEFAULT '')",
 		"CREATE INDEX IF NOT EXISTS idx_user_bot_bot_sends_time ON user_bot_bot_sends(occurred_at,status)",
 	}
@@ -612,26 +612,26 @@ func normalizeUserBotSymbolKey(value string) string {
 
 
 type PendingDelivery struct {
-	DeliveryID    int64
-	Attempts      int
+	DeliveryID     int64
+	Attempts       int
 	TelegramUserID int64
-	ChatID        int64
-	Username      string
-	FirstName     string
-	Source        string
-	InsCode       string
-	Symbol        string
-	Title         string
-	Body          string
-	PublishedAt   string
-	URL           string
+	ChatID         int64
+	Username       string
+	FirstName      string
+	Source         string
+	InsCode        string
+	Symbol         string
+	Title          string
+	Body           string
+	PublishedAt    string
+	URL            string
 }
 
 type DeliveryCounts struct {
-	Sent       int
-	Failed     int
-	Pending    int
-	TodaySent  int
+	Sent        int
+	Failed      int
+	Pending     int
+	TodaySent   int
 	TodayFailed int
 }
 
@@ -668,24 +668,24 @@ func (s *Store) GetPendingDeliveries(ctx context.Context, limit int, now time.Ti
 	for rows.Next() {
 		var item PendingDelivery
 		if err := rows.Scan(
-			&item.DeliveryID,&item.Attempts,&item.TelegramUserID,&item.ChatID,
-			&item.Username,&item.FirstName,&item.Source,&item.InsCode,
-			&item.Symbol,&item.Title,&item.Body,&item.PublishedAt,&item.URL,
+			&item.DeliveryID, &item.Attempts, &item.TelegramUserID, &item.ChatID,
+			&item.Username, &item.FirstName, &item.Source, &item.InsCode,
+			&item.Symbol, &item.Title, &item.Body, &item.PublishedAt, &item.URL,
 		); err != nil {
 			return nil, fmt.Errorf("scan pending user-bot delivery: %w", err)
 		}
-		result = append(result,item)
+		result = append(result, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate pending user-bot deliveries: %w", err)
 	}
-	return result,nil
+	return result, nil
 }
 
-func (s *Store) ExpireStaleDeliveries(ctx context.Context, now time.Time) (int,error) {
+func (s *Store) ExpireStaleDeliveries(ctx context.Context, now time.Time) (int, error) {
 	timestamp := float64(now.UnixNano()) / float64(time.Second)
-	cutoff := timestamp-maxUserBotNotificationAge.Seconds()
-	result,err:=s.db.ExecContext(ctx,
+	cutoff := timestamp - maxUserBotNotificationAge.Seconds()
+	result, err := s.db.ExecContext(ctx,
 		"UPDATE user_bot_deliveries SET status='skipped',attempts=attempts+1,"+
 			"last_error='Notification expired or predates this user subscription.' "+
 			"WHERE status='pending' AND (eligible_after<=0 OR NOT EXISTS ("+
@@ -693,99 +693,125 @@ func (s *Store) ExpireStaleDeliveries(ctx context.Context, now time.Time) (int,e
 			"AND m.published_epoch IS NOT NULL "+
 			"AND m.published_epoch>=user_bot_deliveries.eligible_after "+
 			"AND m.published_epoch>=? AND m.published_epoch<=?))",
-		cutoff,timestamp+300,
+		cutoff, timestamp+300,
 	)
-	if err!=nil{return 0,fmt.Errorf("expire stale user-bot deliveries: %w",err)}
-	count,err:=result.RowsAffected()
-	if err!=nil{return 0,fmt.Errorf("read expired user-bot delivery count: %w",err)}
-	return int(count),nil
+	if err != nil {
+		return 0, fmt.Errorf("expire stale user-bot deliveries: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("read expired user-bot delivery count: %w", err)
+	}
+	return int(count), nil
 }
 
 func (s *Store) MarkDeliverySent(ctx context.Context, deliveryID int64, now time.Time) error {
-	_,err:=s.db.ExecContext(ctx,
+	_, err := s.db.ExecContext(ctx,
 		"UPDATE user_bot_deliveries SET status='sent',attempts=attempts+1,last_error='',sent_at=? "+
 			"WHERE id=? AND status='pending'",
-		now.UTC().Format(time.RFC3339Nano),deliveryID,
+		now.UTC().Format(time.RFC3339Nano), deliveryID,
 	)
-	if err!=nil{return fmt.Errorf("mark user-bot delivery sent: %w",err)}
+	if err != nil {
+		return fmt.Errorf("mark user-bot delivery sent: %w", err)
+	}
 	return nil
 }
 
-func (s *Store) RetryDelivery(ctx context.Context, deliveryID int64, errorText string, delay time.Duration, maxAttempts int, now time.Time) (string,int,error) {
-	if maxAttempts<1{maxAttempts=1}
-	if delay<time.Second{delay=time.Second}
-	tx,err:=s.db.BeginTx(ctx,nil)
-	if err!=nil{return "",0,fmt.Errorf("begin user-bot delivery retry: %w",err)}
+func (s *Store) RetryDelivery(ctx context.Context, deliveryID int64, errorText string, delay time.Duration, maxAttempts int, now time.Time) (string, int, error) {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	if delay < time.Second {
+		delay = time.Second
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", 0, fmt.Errorf("begin user-bot delivery retry: %w", err)
+	}
 	defer tx.Rollback()
 	var attempts int
-	err=tx.QueryRowContext(ctx,
-		"SELECT attempts FROM user_bot_deliveries WHERE id=? AND status='pending'",deliveryID,
+	err = tx.QueryRowContext(ctx,
+		"SELECT attempts FROM user_bot_deliveries WHERE id=? AND status='pending'", deliveryID,
 	).Scan(&attempts)
-	if errors.Is(err,sql.ErrNoRows){return "missing",0,nil}
-	if err!=nil{return "",0,fmt.Errorf("read user-bot delivery attempts: %w",err)}
-	attempts++
-	status:="pending"
-	failedAt:=""
-	if attempts>=maxAttempts {
-		status="failed"
-		failedAt=now.UTC().Format(time.RFC3339Nano)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "missing", 0, nil
 	}
-	_,err=tx.ExecContext(ctx,
+	if err != nil {
+		return "", 0, fmt.Errorf("read user-bot delivery attempts: %w", err)
+	}
+	attempts++
+	status := "pending"
+	failedAt := ""
+	if attempts >= maxAttempts {
+		status = "failed"
+		failedAt = now.UTC().Format(time.RFC3339Nano)
+	}
+	_, err = tx.ExecContext(ctx,
 		"UPDATE user_bot_deliveries SET status=?,attempts=?,next_attempt=?,last_error=?,"+
 			"failed_at=CASE WHEN ?='failed' THEN ? ELSE failed_at END WHERE id=? AND status='pending'",
-		status,attempts,float64(now.Add(delay).UnixNano())/float64(time.Second),
-		truncateUserValue(errorText,500),status,failedAt,deliveryID,
+		status, attempts, float64(now.Add(delay).UnixNano())/float64(time.Second),
+		truncateUserValue(errorText, 500), status, failedAt, deliveryID,
 	)
-	if err!=nil{return "",0,fmt.Errorf("update user-bot delivery retry: %w",err)}
-	if err:=tx.Commit();err!=nil{return "",0,fmt.Errorf("commit user-bot delivery retry: %w",err)}
-	return status,attempts,nil
+	if err != nil {
+		return "", 0, fmt.Errorf("update user-bot delivery retry: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", 0, fmt.Errorf("commit user-bot delivery retry: %w", err)
+	}
+	return status, attempts, nil
 }
 
 func (s *Store) MarkDeliverySkipped(ctx context.Context, deliveryID int64, reason string) error {
-	_,err:=s.db.ExecContext(ctx,
+	_, err := s.db.ExecContext(ctx,
 		"UPDATE user_bot_deliveries SET status='skipped',attempts=attempts+1,last_error=? "+
 			"WHERE id=? AND status='pending'",
-		truncateUserValue(reason,500),deliveryID,
+		truncateUserValue(reason, 500), deliveryID,
 	)
-	if err!=nil{return fmt.Errorf("mark user-bot delivery skipped: %w",err)}
+	if err != nil {
+		return fmt.Errorf("mark user-bot delivery skipped: %w", err)
+	}
 	return nil
 }
 
-func (s *Store) RecordBotSend(ctx context.Context, status,errorType string, now time.Time) error {
-	if status!="sent" && status!="failed" {
+func (s *Store) RecordBotSend(ctx context.Context, status, errorType string, now time.Time) error {
+	if status != "sent" && status != "failed" {
 		return errors.New("invalid user-bot send status")
 	}
-	_,err:=s.db.ExecContext(ctx,
+	_, err := s.db.ExecContext(ctx,
 		"INSERT INTO user_bot_bot_sends(status,occurred_at,error_type) VALUES(?,?,?)",
-		status,now.UTC().Format(time.RFC3339Nano),truncateUserValue(errorType,80),
+		status, now.UTC().Format(time.RFC3339Nano), truncateUserValue(errorType, 80),
 	)
-	if err!=nil{return fmt.Errorf("record user-bot send statistic: %w",err)}
+	if err != nil {
+		return fmt.Errorf("record user-bot send statistic: %w", err)
+	}
 	return nil
 }
 
 func emptyDeliveryCounts() DeliveryCounts { return DeliveryCounts{} }
 
 func addDeliveryCounts(total *DeliveryCounts, value DeliveryCounts) {
-	total.Sent+=value.Sent
-	total.Failed+=value.Failed
-	total.Pending+=value.Pending
-	total.TodaySent+=value.TodaySent
-	total.TodayFailed+=value.TodayFailed
+	total.Sent += value.Sent
+	total.Failed += value.Failed
+	total.Pending += value.Pending
+	total.TodaySent += value.TodaySent
+	total.TodayFailed += value.TodayFailed
 }
 
-func (s *Store) GetDeliveryStatistics(ctx context.Context, now time.Time) (DeliveryStatistics,error) {
-	location,err:=time.LoadLocation("Asia/Tehran")
-	if err!=nil { location=time.FixedZone("Asia/Tehran",3*3600+30*60) }
-	localNow:=now.In(location)
-	y,m,d:=localNow.Date()
-	todayStart:=time.Date(y,m,d,0,0,0,0,location).UTC().Format(time.RFC3339Nano)
-	categories:=map[string]DeliveryCounts{
-		"codal":emptyDeliveryCounts(),
-		"tsetmc":emptyDeliveryCounts(),
-		"tsetmc_state":emptyDeliveryCounts(),
-		"bot":emptyDeliveryCounts(),
+func (s *Store) GetDeliveryStatistics(ctx context.Context, now time.Time) (DeliveryStatistics, error) {
+	location, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		location = time.FixedZone("Asia/Tehran", 3*3600+30*60)
 	}
-	rows,err:=s.db.QueryContext(ctx,
+	localNow := now.In(location)
+	y, m, d := localNow.Date()
+	todayStart := time.Date(y, m, d, 0, 0, 0, 0, location).UTC().Format(time.RFC3339Nano)
+	categories := map[string]DeliveryCounts{
+		"codal":        emptyDeliveryCounts(),
+		"tsetmc":       emptyDeliveryCounts(),
+		"tsetmc_state": emptyDeliveryCounts(),
+		"bot":          emptyDeliveryCounts(),
+	}
+	rows, err := s.db.QueryContext(ctx,
 		"SELECT CASE WHEN m.source='tsetmc' AND m.external_id LIKE 'state-change:%' "+
 			"THEN 'tsetmc_state' ELSE m.source END AS source,"+
 			"COALESCE(SUM(CASE WHEN d.status='sent' THEN 1 ELSE 0 END),0),"+
@@ -796,34 +822,47 @@ func (s *Store) GetDeliveryStatistics(ctx context.Context, now time.Time) (Deliv
 			"FROM user_bot_deliveries d JOIN user_bot_messages m ON m.id=d.message_id "+
 			"GROUP BY CASE WHEN m.source='tsetmc' AND m.external_id LIKE 'state-change:%' "+
 			"THEN 'tsetmc_state' ELSE m.source END",
-		todayStart,todayStart,
+		todayStart, todayStart,
 	)
-	if err!=nil{return DeliveryStatistics{},fmt.Errorf("query user-bot delivery statistics: %w",err)}
+	if err != nil {
+		return DeliveryStatistics{}, fmt.Errorf("query user-bot delivery statistics: %w", err)
+	}
 	for rows.Next() {
 		var key string
 		var value DeliveryCounts
-		if err:=rows.Scan(&key,&value.Sent,&value.Failed,&value.Pending,&value.TodaySent,&value.TodayFailed);err!=nil{
+		if err := rows.Scan(&key, &value.Sent, &value.Failed, &value.Pending, &value.TodaySent, &value.TodayFailed); err != nil {
 			_ = rows.Close()
-			return DeliveryStatistics{},fmt.Errorf("scan user-bot delivery statistics: %w",err)
+			return DeliveryStatistics{}, fmt.Errorf("scan user-bot delivery statistics: %w", err)
 		}
-		if _,ok:=categories[key];ok{categories[key]=value}
+		if _, ok := categories[key]; ok {
+			categories[key] = value
+		}
 	}
-	if err:=rows.Err();err!=nil{_ = rows.Close();return DeliveryStatistics{},err}
-	if err:=rows.Close();err!=nil{return DeliveryStatistics{},err}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return DeliveryStatistics{}, err
+	}
+	if err := rows.Close(); err != nil {
+		return DeliveryStatistics{}, err
+	}
 
 	var bot DeliveryCounts
-	err=s.db.QueryRowContext(ctx,
+	err = s.db.QueryRowContext(ctx,
 		"SELECT COALESCE(SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END),0),"+
 			"COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END),0),"+
 			"COALESCE(SUM(CASE WHEN status='sent' AND occurred_at>=? THEN 1 ELSE 0 END),0),"+
 			"COALESCE(SUM(CASE WHEN status='failed' AND occurred_at>=? THEN 1 ELSE 0 END),0) "+
-			"FROM user_bot_bot_sends",todayStart,todayStart,
-	).Scan(&bot.Sent,&bot.Failed,&bot.TodaySent,&bot.TodayFailed)
-	if err!=nil{return DeliveryStatistics{},fmt.Errorf("query user-bot message statistics: %w",err)}
-	categories["bot"]=bot
+			"FROM user_bot_bot_sends", todayStart, todayStart,
+	).Scan(&bot.Sent, &bot.Failed, &bot.TodaySent, &bot.TodayFailed)
+	if err != nil {
+		return DeliveryStatistics{}, fmt.Errorf("query user-bot message statistics: %w", err)
+	}
+	categories["bot"] = bot
 	var total DeliveryCounts
-	for _,value:=range categories{addDeliveryCounts(&total,value)}
-	return DeliveryStatistics{Timezone:"Asia/Tehran",Categories:categories,Total:total},nil
+	for _, value := range categories {
+		addDeliveryCounts(&total, value)
+	}
+	return DeliveryStatistics{Timezone: "Asia/Tehran", Categories: categories, Total: total}, nil
 }
 
 func (s *Store) CacheSymbolCandidates(ctx context.Context, userID int64, items []SymbolCandidate) error {
