@@ -9,6 +9,13 @@ ENV_FILE="/etc/default/${SERVICE_NAME}"
 BINARY="${BIN_DIR}/iranstock-watcher-go"
 
 log() { printf '[iranstock-go-update] %s\n' "$*"; }
+go_version_is_supported() {
+    local version="${1:-}" major minor
+    [[ "$version" =~ ^go([0-9]+)\.([0-9]+) ]] || return 1
+    major="${BASH_REMATCH[1]}"
+    minor="${BASH_REMATCH[2]}"
+    (( major > 1 || (major == 1 && minor >= 22) ))
+}
 die() { printf '[iranstock-go-update] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run as root: sudo bash ${APP_DIR}/update.sh"
@@ -22,10 +29,7 @@ if [[ -x "${TOOLCHAIN_DIR}/bin/go" ]]; then
     export PATH="${GOROOT}/bin:${PATH}"
 elif command -v go >/dev/null 2>&1; then
     version="$(go env GOVERSION 2>/dev/null || true)"
-    [[ "$version" =~ ^go([0-9]+)\\.([0-9]+) ]] || die "Could not determine Go version."
-    major="${BASH_REMATCH[1]}"
-    minor="${BASH_REMATCH[2]}"
-    (( major > 1 || (major == 1 && minor >= 22) )) || die "Go 1.22+ is required. Re-run install.sh."
+    go_version_is_supported "$version" || die "Go 1.22+ is required. Re-run install.sh."
 else
     die "Go toolchain not found. Re-run install.sh."
 fi
