@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math"
 	"regexp"
@@ -19,22 +19,21 @@ import (
 )
 
 const (
-	statePrefix       = "alert_event_"
-	legacyStatePrefix = "alerts.event."
-	cooldown          = 15 * time.Minute
-	workerPeriod      = 5 * time.Second
-	alertLease        = 60 * time.Second
-	maxAttempts       = 12
-	maxRetry          = 30 * time.Minute
-	userBotLogCursorKey = "alerts_user_bot_log_cursor"
-	userBotExpectedRunningKey = "alerts_user_bot_expected_running"
-	userBotExpectedSinceKey = "alerts_user_bot_expected_since"
-	userBotLogCheckInterval = 15 * time.Second
-	userBotServiceCheckInterval = 30 * time.Second
-	userBotStartupGrace = 120 * time.Second
-	userBotLogBatchSize = 250
+	statePrefix                   = "alert_event_"
+	legacyStatePrefix             = "alerts.event."
+	cooldown                      = 15 * time.Minute
+	workerPeriod                  = 5 * time.Second
+	alertLease                    = 60 * time.Second
+	maxAttempts                   = 12
+	maxRetry                      = 30 * time.Minute
+	userBotLogCursorKey           = "alerts_user_bot_log_cursor"
+	userBotExpectedRunningKey     = "alerts_user_bot_expected_running"
+	userBotExpectedSinceKey       = "alerts_user_bot_expected_since"
+	userBotLogCheckInterval       = 15 * time.Second
+	userBotServiceCheckInterval   = 30 * time.Second
+	userBotStartupGrace           = 120 * time.Second
+	userBotLogBatchSize           = 250
 )
-
 var (
 	botTokenInText = regexp.MustCompile(`(?i)(?:bot)?[0-9]{5,15}:[A-Za-z0-9_-]{20,}`)
 	secretInText   = regexp.MustCompile(`(?i)(token|api[_-]?hash|password|secret|authorization)(\s*[=:]\s*)[^\s,;]+`)
@@ -82,15 +81,16 @@ type UserBotMonitor struct {
 	Status    func(context.Context) (UserBotStatus, error)
 	LogsAfter func(context.Context, int64, int) (UserBotLogBatch, error)
 }
+
 type Service struct {
-	store  *storage.Store
-	client *telegram.Client
-	logger *slog.Logger
-	now    func() time.Time
-	mu     sync.Mutex
-	monitorMu sync.Mutex
-	userBotMonitor *UserBotMonitor
-	lastUserBotLogsCheck time.Time
+	store                   *storage.Store
+	client                  *telegram.Client
+	logger                  *slog.Logger
+	now                     func() time.Time
+	mu                      sync.Mutex
+	monitorMu               sync.Mutex
+	userBotMonitor          *UserBotMonitor
+	lastUserBotLogsCheck    time.Time
 	lastUserBotServiceCheck time.Time
 }
 
