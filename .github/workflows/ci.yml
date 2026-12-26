@@ -2,7 +2,7 @@ name: Go CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   pull_request:
     branches: [main]
 
@@ -26,7 +26,13 @@ jobs:
         run: bash -n install.sh update.sh uninstall.sh
 
       - name: Check formatting
-        run: test -z "$(gofmt -l .)"
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [[ -n "$unformatted" ]]; then
+            printf 'Go files need gofmt:\n%s\n' "$unformatted"
+            gofmt -d $unformatted
+            exit 1
+          fi
 
       - name: Vet
         run: go vet ./...
@@ -35,4 +41,4 @@ jobs:
         run: go test -race ./...
 
       - name: Build
-        run: go build ./cmd/server
+        run: go build ./...

@@ -34,6 +34,9 @@ GO_BIN="$(command -v go)"
 
 [[ -x "$BINARY" ]] || die "Installed binary not found: ${BINARY}"
 [[ -f "$ENV_FILE" ]] || die "Service environment file not found: ${ENV_FILE}"
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+[[ -n "${ADMIN_USER:-}" && -n "${ADMIN_PASSWORD_HASH:-}" && -n "${SESSION_SECRET:-}" ]] || die "Go admin login is not configured. Run install.sh interactively before updating this release."
 [[ -z "$(git -C "$APP_DIR" status --porcelain)" ]] || die "Source directory has local changes. Refusing to overwrite them."
 
 was_active=0
