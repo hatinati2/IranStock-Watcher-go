@@ -202,7 +202,6 @@ func TestDispatchManualBroadcastUsesRetryAfterAndMarksPermanentErrors(t *testing
 	})
 }
 
-
 func TestManagerQueuesManualBroadcastOnlyWhileUserBotServiceIsActive(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "user-bot.sqlite3")
@@ -220,9 +219,9 @@ func TestManagerQueuesManualBroadcastOnlyWhileUserBotServiceIsActive(t *testing.
 
 	manager := NewManager(nil, configPath, dbPath, nil)
 	if _, err := manager.SaveConfig(ConfigInput{
-		Token: "123456:manualBroadcastTestToken_123456",
+		Token:           "123456:manualBroadcastTestToken_123456",
 		RequiredChannel: "@market_channel",
-		JoinURL: "https://t.me/market_channel",
+		JoinURL:         "https://t.me/market_channel",
 	}); err != nil {
 		t.Fatal(err)
 	}
