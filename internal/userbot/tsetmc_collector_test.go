@@ -146,7 +146,7 @@ func TestTSETMCCollectorStoresButDoesNotQueueStaleOrUndatedMessages(t *testing.T
 		t.Fatalf("old history should only establish the baseline: %#v", got)
 	}
 	source.messages = []marketdata.UserBotMarketMessage{
-		tsetmcMessage("1", now.Format("20060102"), now.Format("150405"), "baseline", ""),
+		tsetmcMessage("1", stale.Format("20060102"), stale.Format("150405"), "baseline", ""),
 		tsetmcMessage("2", stale.Format("20060102"), stale.Format("150405"), "کهنه", ""),
 		tsetmcMessage("3", now.Format("20060102"), "1234", "بدون ساعت معتبر", ""),
 	}
