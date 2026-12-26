@@ -252,8 +252,8 @@ func TestEnqueueMarketMessageDeduplicatesReissuedTSETMCNoticeByNormalizedContent
 	eventEpoch := float64(time.Now().Add(time.Minute).UnixNano()) / float64(time.Second)
 	first := MarketMessage{
 		Source: "tsetmc", ExternalID: "tsetmc-original-id", InsCode: insCode, Symbol: "خودرو",
-		Title: "آغاز دوره معاملاتي اختيار خودرو",
-		Body: "متن اطلاعیه شامل جزئيات قراردادها",
+		Title:       "آغاز دوره معاملاتي اختيار خودرو",
+		Body:        "متن اطلاعیه شامل جزئيات قراردادها",
 		PublishedAt: "۱۴۰۵/۱۰/۰۵ ۰۹:۵۴:۰۳", PublishedEpoch: &eventEpoch,
 	}
 	inserted, queued, err := store.EnqueueMarketMessage(ctx, first)
@@ -264,8 +264,8 @@ func TestEnqueueMarketMessageDeduplicatesReissuedTSETMCNoticeByNormalizedContent
 	reissuedEpoch := eventEpoch + 1
 	reissued := MarketMessage{
 		Source: "tsetmc", ExternalID: "tsetmc-reissued-id", InsCode: insCode, Symbol: "خودرو",
-		Title: "آغاز دوره معاملاتی اختیار خودرو",
-		Body: "متن اطلاعیه شامل   جزئیات قراردادها‌",
+		Title:       "آغاز دوره معاملاتی اختیار خودرو",
+		Body:        "متن اطلاعیه شامل   جزئیات قراردادها‌",
 		PublishedAt: "۱۴۰۵/۱۰/۰۵ ۰۹:۵۴:۰۴", PublishedEpoch: &reissuedEpoch,
 	}
 	duplicateInserted, duplicateQueued, err := store.EnqueueMarketMessage(ctx, reissued)
