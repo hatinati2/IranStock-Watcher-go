@@ -18,8 +18,8 @@ import (
 const testAlertBotToken = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"
 
 type fakeUserBotMonitor struct {
-	status UserBotStatus
-	logs []UserBotLog
+	status    UserBotStatus
+	logs      []UserBotLog
 	available bool
 }
 
