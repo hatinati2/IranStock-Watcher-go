@@ -89,6 +89,7 @@ func New(configuredPath string, store *storage.Store, authConfig AuthConfig) (*S
 	s.mux.HandleFunc("POST "+basePath+"/api-providers/save", s.apiProvidersSavePOST)
 	s.mux.HandleFunc("POST "+basePath+"/api-providers/test/brsapi", s.apiProvidersTestBrsAPIPOST)
 	s.mux.HandleFunc("GET "+basePath+"/api/jalali-calendar", s.jalaliCalendarGET)
+	s.mux.HandleFunc("GET "+basePath+"/api/symbol-search", s.symbolSearchAPIGet)
 	s.mux.HandleFunc("GET "+basePath+"/backup", s.backupGET)
 	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/save", s.backupTelegramSavePOST)
 	s.mux.HandleFunc("POST "+basePath+"/full-backup/telegram/test", s.backupTelegramTestPOST)
