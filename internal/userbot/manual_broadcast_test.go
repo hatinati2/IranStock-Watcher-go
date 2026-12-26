@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -199,4 +200,51 @@ func TestDispatchManualBroadcastUsesRetryAfterAndMarksPermanentErrors(t *testing
 			t.Fatalf("permanent failure campaign overview: %#v", overview)
 		}
 	})
+}
+
+
+func TestManagerQueuesManualBroadcastOnlyWhileUserBotServiceIsActive(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "user-bot.sqlite3")
+	configPath := filepath.Join(t.TempDir(), "user-bot.env")
+	store, err := OpenStore(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertUser(ctx, User{TelegramUserID: 92001, ChatID: 92001}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := NewManager(nil, configPath, dbPath, nil)
+	if _, err := manager.SaveConfig(ConfigInput{
+		Token: "123456:manualBroadcastTestToken_123456",
+		RequiredChannel: "@market_channel",
+		JoinURL: "https://t.me/market_channel",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := manager.CreateManualUnverifiedBroadcast(ctx, "یادآوری عضویت"); err == nil ||
+		!strings.Contains(err.Error(), "ابتدا سرویس") {
+		t.Fatalf("inactive service accepted manual broadcast: %v", err)
+	}
+
+	manager.mu.Lock()
+	manager.active = true
+	manager.mu.Unlock()
+	id, count, err := manager.CreateManualUnverifiedBroadcast(ctx, "یادآوری عضویت")
+	if err != nil || id <= 0 || count != 1 {
+		t.Fatalf("active manager did not queue manual broadcast: id=%d count=%d err=%v", id, count, err)
+	}
+	overview, err := manager.AdminOverview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !overview.ManualBroadcast.Available || overview.ManualBroadcast.UnverifiedCount != 1 ||
+		!overview.ManualBroadcast.Active || len(overview.ManualBroadcast.Broadcasts) != 1 ||
+		overview.ManualBroadcast.Broadcasts[0].ID != id {
+		t.Fatalf("manager admin overview mismatch: %#v", overview.ManualBroadcast)
+	}
 }
