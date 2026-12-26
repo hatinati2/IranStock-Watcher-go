@@ -215,10 +215,8 @@ func (s *Service) checkUserBotService(ctx context.Context, monitor UserBotMonito
 		}
 	}
 	if !wanted {
-		if expected {
-			if err := s.Resolve(ctx, "userbot.service", "سرویس ربات کاربران غیرفعال شد."); err != nil {
-				return err
-			}
+		if err := s.Resolve(ctx, "userbot.service", "سرویس ربات کاربران غیرفعال شد."); err != nil {
+			return err
 		}
 		if err := s.store.SetState(ctx, userBotExpectedRunningKey, false); err != nil {
 			return err
