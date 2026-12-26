@@ -34,6 +34,7 @@ const (
 	userBotStartupGrace         = 120 * time.Second
 	userBotLogBatchSize         = 250
 )
+
 var (
 	botTokenInText = regexp.MustCompile(`(?i)(?:bot)?[0-9]{5,15}:[A-Za-z0-9_-]{20,}`)
 	secretInText   = regexp.MustCompile(`(?i)(token|api[_-]?hash|password|secret|authorization)(\s*[=:]\s*)[^\s,;]+`)
