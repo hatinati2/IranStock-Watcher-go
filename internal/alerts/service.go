@@ -57,6 +57,7 @@ type eventState struct {
 type UserBotStatus struct {
 	Active    bool
 	Enabled   bool
+	Expected  bool
 	LastError string
 }
 
@@ -196,7 +197,7 @@ func (s *Service) checkUserBotService(ctx context.Context, monitor UserBotMonito
 		return err
 	}
 	now := s.now()
-	wanted := status.Active || status.Enabled
+	wanted := status.Active || status.Expected
 	var expected bool
 	found, err := s.store.GetState(ctx, userBotExpectedRunningKey, &expected)
 	if err != nil {
