@@ -282,7 +282,7 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 		Status:    "ok",
 		Transport: "HTTP",
 		Storage:   "sqlite",
-		Message:   "WebSocket and non-HTTP transports are disabled.",
+		Message:   "This Go panel application does not expose WebSocket or proxy/tunnel transports.",
 	})
 }
 
